@@ -82,7 +82,7 @@
             <div class="relative"><i class="fa-regular fa-envelope absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true"></i><input id="login-email" type="email" required autocomplete="username" placeholder="you@example.com" class="w-full rounded-xl border border-slate-200 bg-white py-3.5 pl-11 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"></div>
           </div>
           <div>
-            <div class="mb-2 flex items-center justify-between"><label for="login-password" class="text-xs font-bold text-slate-600">Password</label><span class="text-[10px] font-medium text-slate-400">Demo access</span></div>
+            <div class="mb-2 flex items-center justify-between"><label for="login-password" class="text-xs font-bold text-slate-600">Password</label><span class="text-[10px] font-medium text-slate-400">Firebase sign-in</span></div>
             <div class="relative"><i class="fa-solid fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true"></i><input id="login-password" type="password" required autocomplete="current-password" placeholder="Enter your password" class="w-full rounded-xl border border-slate-200 bg-white py-3.5 pl-11 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"></div>
           </div>
           <p id="login-error" class="hidden rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700" role="alert"></p>
@@ -90,9 +90,9 @@
         </form>
 
         <div class="mt-6 rounded-xl border border-forest-100 bg-forest-50/70 p-3.5">
-          <p class="text-[10px] font-bold uppercase tracking-[.13em] text-forest-700"><i class="fa-solid fa-circle-info mr-1" aria-hidden="true"></i> Demo sign-in</p>
-          <p id="demo-credentials" class="mt-1.5 text-xs leading-5 text-slate-600">Max: <span class="font-semibold">aditi@areca.in</span> / <span class="font-semibold">aditi123</span></p>
-          <p class="mt-1 text-[10px] leading-4 text-slate-500">Demo only — this browser-based sign-in is not secure authentication.</p>
+          <p class="text-[10px] font-bold uppercase tracking-[.13em] text-forest-700"><i class="fa-solid fa-circle-info mr-1" aria-hidden="true"></i> Secure sign-in</p>
+          <p id="demo-credentials" class="mt-1.5 text-xs leading-5 text-slate-600">Sign in with the email and password created in Firebase Authentication.</p>
+          <p class="mt-1 text-[10px] leading-4 text-slate-500">Accounts are authenticated by Firebase. Your password is never stored in the portal database.</p>
         </div>
         <p class="mt-6 text-center text-[10px] text-slate-400">© 2026 Areca By the Vatica · Made for better everyday living</p>
       </div>
@@ -152,15 +152,28 @@
   </div>
   <div id="toast" class="pointer-events-none fixed bottom-5 left-1/2 z-50 hidden w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl bg-forest-900 px-4 py-3 text-sm font-medium text-white shadow-xl" role="status" aria-live="polite"></div>
 
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script>
-    const STORAGE_KEY = "areca-vatica-portal-v1";
-    const adminAccount = { email: "admin@areca.in", password: "areca123", name: "Areca Admin", room: "Property manager" };
+    const firebaseConfig = {
+      apiKey: "AIzaSyB9jJza6G3pBr0gitrINgmcXxHkEtieZY",
+      authDomain: "areca-edd4c.firebaseapp.com",
+      projectId: "areca-edd4c",
+      storageBucket: "areca-edd4c.firebasestorage.app",
+      messagingSenderId: "89121389830",
+      appId: "1:89121389830:web:3a23a6b70fdc0f348718b7"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+    const adminAccount = { email: "admin@areca.in", name: "Areca Admin", room: "Property manager" };
     const initialData = {
       residents: [
-        { name: "Max", email: "aditi@areca.in", password: "aditi123", room: "B-204", rent: 8500 },
-        { name: "Priya Patel", email: "priya@areca.in", password: "priya123", room: "B-204", rent: 8500 },
-        { name: "Rohan Mehta", email: "rohan@areca.in", password: "rohan123", room: "B-204", rent: 8500 },
-        { name: "Neha Singh", email: "neha@areca.in", password: "neha123", room: "B-204", rent: 8500 }
+        { name: "Max", email: "aditi@areca.in", room: "B-204", rent: 8500, rentPaid: false },
+        { name: "Priya Patel", email: "priya@areca.in", room: "B-204", rent: 8500, rentPaid: false },
+        { name: "Rohan Mehta", email: "rohan@areca.in", room: "B-204", rent: 8500, rentPaid: false },
+        { name: "Neha Singh", email: "neha@areca.in", room: "B-204", rent: 8500, rentPaid: false }
       ],
       complaints: [
         { id: "HH-0248", residentEmail: "aditi@areca.in", category: "Electrical", description: "Ceiling light flickers occasionally in the evening.", date: "15 Nov 2026", status: "Pending" },
@@ -175,48 +188,25 @@
       electricityByRoom: { "B-204": { previousReading: 0, currentReading: 0, ratePerUnit: 0, sharing: 4 } },
       meal: { breakfast: "Vegetable poha, fresh fruit & masala chai", lunch: "Dal tadka, steamed rice & salad", snacks: "Vegetable pakora & ginger tea", dinner: "Paneer butter masala & jeera rice" }
     };
-    let data = loadData();
+    let data = structuredClone(initialData);
     let currentRole = "student";
     let currentSection = "dashboard";
     let currentResident = null;
     let selectedLoginRole = "student";
     let editingMemberEmail = null;
     let toastTimer;
+    let unsubscribeCloud = [];
+    let expectedLoginRole = null;
+    let handledAuthUid = null;
 
-    function loadData() {
-      try {
-        const stored = localStorage.getItem(STORAGE_KEY);
-        if (!stored) return structuredClone(initialData);
-        const saved = JSON.parse(stored);
-        if (!saved || !Array.isArray(saved.complaints) || !Array.isArray(saved.notices) || !saved.meal) throw new Error("Saved portal data is invalid.");
-        const merged = { ...structuredClone(initialData), ...saved };
-        if (!Array.isArray(merged.residents) || merged.residents.length === 0) merged.residents = structuredClone(initialData.residents);
-        merged.residents = merged.residents.map(resident => resident.email === "aditi@areca.in" && resident.name === "Aditi Sharma" ? { ...resident, name: "Max" } : resident);
-        initialData.residents.forEach(demoResident => {
-          if (!merged.residents.some(resident => resident.email.toLowerCase() === demoResident.email.toLowerCase())) merged.residents.push({ ...demoResident });
-        });
-        if (merged.meal.breakfast === "Poha, boiled eggs & fresh fruit") merged.meal.breakfast = "Vegetable poha, fresh fruit & masala chai";
-        merged.rentPaidBy = { ...structuredClone(initialData.rentPaidBy), ...(merged.rentPaidBy || {}) };
-        merged.electricityByRoom = merged.electricityByRoom && typeof merged.electricityByRoom === "object" && !Array.isArray(merged.electricityByRoom) ? merged.electricityByRoom : structuredClone(initialData.electricityByRoom);
-        merged.electricityByRoom["B-204"] = merged.electricityByRoom["B-204"] || structuredClone(initialData.electricityByRoom["B-204"]);
-        if (Number(merged.electricityByRoom["B-204"].sharing) === 1) merged.electricityByRoom["B-204"].sharing = 4;
-        merged.complaints = merged.complaints.map(item => ({ ...item, residentEmail: item.residentEmail || "aditi@areca.in" }));
-        return merged;
-      } catch (error) {
-        console.error("Could not load saved Areca portal data:", error);
-        return structuredClone(initialData);
-      }
+    function showSaveError(error) {
+      console.error("Could not save Areca portal data:", error);
+      showToast("Could not save changes to Firebase. Check your connection and database rules.");
     }
 
-    function saveData() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      } catch (error) {
-        console.error("Could not save Areca portal data:", error);
-        showToast("Changes could not be saved in this browser.");
-        return false;
-      }
-      return true;
+    function clearCloudListeners() {
+      unsubscribeCloud.forEach(unsubscribe => unsubscribe());
+      unsubscribeCloud = [];
     }
 
     function escapeHtml(value) {
@@ -261,27 +251,169 @@
       toastTimer = setTimeout(() => toast.classList.add("hidden"), 3500);
     }
 
-    function setLoginRole(role) {
-      selectedLoginRole = role;
-      document.querySelectorAll(".login-tab").forEach(tab => {
-        const selected = tab.dataset.role === role;
-        tab.classList.toggle("bg-white", selected);
-        tab.classList.toggle("shadow-sm", selected);
-        tab.classList.toggle("font-bold", selected);
-        tab.classList.toggle("text-forest-800", selected);
-        tab.classList.toggle("text-slate-500", !selected);
-        tab.setAttribute("aria-selected", String(selected));
-      });
-      const account = role === "admin" ? adminAccount : data.residents[0];
-      document.getElementById("login-email").value = account.email;
-      document.getElementById("login-password").value = account.password;
-      document.getElementById("demo-credentials").innerHTML = role === "admin"
-        ? `Admin: <span class="font-semibold">${account.email}</span> / <span class="font-semibold">${account.password}</span>`
-        : data.residents.map(resident => `${escapeHtml(resident.name)}: <span class="font-semibold">${escapeHtml(resident.email)}</span> / <span class="font-semibold">${escapeHtml(resident.password)}</span>`).join("<br>");
-      document.getElementById("login-error").classList.add("hidden");
+    async function seedCloudDataIfNeeded() {
+      const residentsSnapshot = await db.collection("residents").limit(1).get();
+      const settingsRef = db.collection("settings").doc("main");
+      const settingsSnapshot = await settingsRef.get();
+      if (!residentsSnapshot.empty || settingsSnapshot.exists) return;
+
+      let legacy = structuredClone(initialData);
+      try {
+        const saved = localStorage.getItem("areca-vatica-portal-v1");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && Array.isArray(parsed.residents) && Array.isArray(parsed.complaints) && Array.isArray(parsed.notices) && parsed.meal) {
+            legacy = { ...legacy, ...parsed };
+          }
+        }
+      } catch (error) {
+        console.error("Could not read legacy portal data for migration:", error);
+        showToast("Saved local data could not be migrated; default portal data will be used.");
+      }
+
+      const residents = (legacy.residents || initialData.residents).map(resident => ({
+        name: String(resident.name || "").trim(),
+        email: String(resident.email || "").trim().toLowerCase(),
+        room: String(resident.room || "").trim(),
+        rent: Number(resident.rent || 0),
+        rentPaid: Boolean(legacy.rentPaidBy?.[String(resident.email || "").toLowerCase()])
+      })).filter(resident => resident.email && resident.name);
+      const batches = [];
+      for (let offset = 0; offset < residents.length; offset += 400) {
+        const batch = db.batch();
+        residents.slice(offset, offset + 400).forEach(resident => {
+          batch.set(db.collection("residents").doc(resident.email), resident);
+        });
+        batches.push(batch.commit());
+      }
+      const complaints = legacy.complaints || [];
+      for (let offset = 0; offset < complaints.length; offset += 400) {
+        const batch = db.batch();
+        complaints.slice(offset, offset + 400).forEach(complaint => {
+          const { id, ...record } = complaint;
+          batch.set(db.collection("complaints").doc(String(id)), {
+            ...record,
+            residentEmail: String(record.residentEmail || "").toLowerCase()
+          });
+        });
+        batches.push(batch.commit());
+      }
+      const notices = legacy.notices || [];
+      for (let offset = 0; offset < notices.length; offset += 400) {
+        const batch = db.batch();
+        notices.slice(offset, offset + 400).forEach(notice => {
+          const { id, ...record } = notice;
+          batch.set(db.collection("notices").doc(String(id)), record);
+        });
+        batches.push(batch.commit());
+      }
+      batches.push(settingsRef.set({
+        meal: legacy.meal || initialData.meal,
+        electricityByRoom: legacy.electricityByRoom || initialData.electricityByRoom
+      }));
+      await Promise.all(batches);
+      localStorage.removeItem("areca-vatica-portal-v1");
     }
 
-    function logIn(role, resident = null) {
+    function recordsFromSnapshot(snapshot) {
+      return snapshot.docs
+        .map(document => ({ ...document.data(), id: document.id }))
+        .sort((first, second) => Number(second.createdAt || 0) - Number(first.createdAt || 0));
+    }
+
+    async function loadPortalData(user, role) {
+      const email = String(user.email || "").toLowerCase();
+      if (role === "admin") await seedCloudDataIfNeeded();
+
+      const residentRef = db.collection("residents").doc(email);
+      const residentsRequest = role === "admin"
+        ? db.collection("residents").get()
+        : residentRef.get();
+      const complaintsRequest = role === "admin"
+        ? db.collection("complaints").get()
+        : db.collection("complaints").where("residentEmail", "==", email).get();
+      const [residentSnapshot, complaintsSnapshot, noticesSnapshot, settingsSnapshot] = await Promise.all([
+        residentsRequest,
+        complaintsRequest,
+        db.collection("notices").get(),
+        db.collection("settings").doc("main").get()
+      ]);
+
+      if (role === "student" && !residentSnapshot.exists) {
+        throw new Error("No resident profile is set up for this login. Contact your admin.");
+      }
+      data.residents = role === "admin"
+        ? recordsFromSnapshot(residentSnapshot).map(({ id, ...record }) => record)
+        : [{ ...residentSnapshot.data(), email }];
+      data.rentPaidBy = Object.fromEntries(data.residents.map(resident => [resident.email, Boolean(resident.rentPaid)]));
+      data.complaints = recordsFromSnapshot(complaintsSnapshot);
+      data.notices = recordsFromSnapshot(noticesSnapshot);
+      if (settingsSnapshot.exists) {
+        const settings = settingsSnapshot.data();
+        data.meal = settings.meal || structuredClone(initialData.meal);
+        data.electricityByRoom = settings.electricityByRoom || structuredClone(initialData.electricityByRoom);
+      } else {
+        data.meal = structuredClone(initialData.meal);
+        data.electricityByRoom = structuredClone(initialData.electricityByRoom);
+      }
+
+      clearCloudListeners();
+      const updateView = () => {
+        if (document.getElementById("app-screen").classList.contains("active")) renderApp();
+      };
+      unsubscribeCloud.push(db.collection("notices").onSnapshot(snapshot => {
+        data.notices = recordsFromSnapshot(snapshot);
+        updateView();
+      }, showSaveError));
+      unsubscribeCloud.push(db.collection("settings").doc("main").onSnapshot(snapshot => {
+        if (snapshot.exists) {
+          const settings = snapshot.data();
+          data.meal = settings.meal || structuredClone(initialData.meal);
+          data.electricityByRoom = settings.electricityByRoom || structuredClone(initialData.electricityByRoom);
+          updateView();
+        }
+      }, showSaveError));
+      const complaintsQuery = role === "admin"
+        ? db.collection("complaints")
+        : db.collection("complaints").where("residentEmail", "==", email);
+      unsubscribeCloud.push(complaintsQuery.onSnapshot(snapshot => {
+        data.complaints = recordsFromSnapshot(snapshot);
+        updateView();
+      }, showSaveError));
+      const residentsQuery = role === "admin"
+        ? db.collection("residents")
+        : residentRef;
+      unsubscribeCloud.push(residentsQuery.onSnapshot(snapshot => {
+        if (role === "admin") {
+          data.residents = recordsFromSnapshot(snapshot).map(({ id, ...record }) => record);
+          data.rentPaidBy = Object.fromEntries(data.residents.map(resident => [resident.email, Boolean(resident.rentPaid)]));
+        } else if (snapshot.exists) {
+          currentResident = { ...snapshot.data(), email };
+          data.residents = [currentResident];
+          data.rentPaidBy = { [email]: Boolean(currentResident.rentPaid) };
+        } else {
+          logOut();
+          showToast("This resident profile is no longer available.");
+          return;
+        }
+        updateView();
+      }, showSaveError));
+    }
+
+    async function enterPortal(user) {
+      const isAdmin = String(user.email || "").toLowerCase() === adminAccount.email;
+      const role = isAdmin ? "admin" : "student";
+      if (expectedLoginRole && role !== expectedLoginRole) {
+        throw new Error(`This Firebase account is not an ${selectedLoginRole} account.`);
+      }
+      if (role === "student" && !user.emailVerified) {
+        await user.sendEmailVerification();
+        throw new Error("Please verify your email using the link Firebase sent, then sign in again.");
+      }
+      selectedLoginRole = role;
+      expectedLoginRole = null;
+      await loadPortalData(user, role);
+      const resident = role === "student" ? data.residents[0] : null;
       currentRole = role;
       currentResident = resident;
       currentSection = "dashboard";
@@ -300,11 +432,35 @@
       setSidebarOpen(false);
     }
 
+    function setLoginRole(role) {
+      selectedLoginRole = role;
+      document.querySelectorAll(".login-tab").forEach(tab => {
+        const selected = tab.dataset.role === role;
+        tab.classList.toggle("bg-white", selected);
+        tab.classList.toggle("shadow-sm", selected);
+        tab.classList.toggle("font-bold", selected);
+        tab.classList.toggle("text-forest-800", selected);
+        tab.classList.toggle("text-slate-500", !selected);
+        tab.setAttribute("aria-selected", String(selected));
+      });
+      document.getElementById("login-email").value = "";
+      document.getElementById("login-password").value = "";
+      document.getElementById("demo-credentials").textContent = "Sign in with the email and password created in Firebase Authentication.";
+      document.getElementById("login-error").classList.add("hidden");
+    }
+
     function logOut() {
+      clearCloudListeners();
+      handledAuthUid = null;
+      expectedLoginRole = null;
       document.getElementById("app-screen").classList.remove("active");
       document.getElementById("login-screen").classList.add("active");
       document.getElementById("login-error").classList.add("hidden");
       setSidebarOpen(false);
+      auth.signOut().catch(error => {
+        console.error("Could not sign out of Firebase:", error);
+        showToast("Could not sign out. Please try again.");
+      });
     }
 
     const studentNavigation = [
@@ -395,7 +551,7 @@
       if (editingMemberEmail && !editing) editingMemberEmail = null;
       const formResident = editing || null;
       const members = data.residents.map(resident => `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)}</p></td><td class="px-5 py-4 text-slate-600">${escapeHtml(resident.room)}</td><td class="px-5 py-4 text-slate-600">₹${Number(resident.rent || 0).toLocaleString("en-IN")}</td><td class="px-5 py-4"><span class="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest-700">Active</span></td><td class="px-5 py-4 text-right"><button type="button" data-edit-member="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:border-forest-200 hover:bg-forest-50 hover:text-forest-800"><i class="fa-solid fa-pen mr-1" aria-hidden="true"></i>Edit</button></td></tr>`).join("");
-      return `${sectionHeading("Your Areca community", "Manage members", "Add or update resident accounts and each member’s details.")}<div class="grid items-start gap-5 xl:grid-cols-[.8fr_1.2fr]"><form id="member-form" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="mb-5 flex h-11 w-11 items-center justify-center rounded-xl ${formResident ? "bg-amber-50 text-amber-700" : "bg-forest-50 text-forest-700"}"><i class="fa-solid ${formResident ? "fa-user-pen" : "fa-user-plus"}" aria-hidden="true"></i></div><h2 class="display text-base font-extrabold text-slate-900">${formResident ? "Edit resident" : "Add a resident"}</h2><p class="mt-1 text-xs leading-5 text-slate-400">${formResident ? "Update this member’s profile and login details." : "Create a new login and room profile for your member."}</p><label class="mb-2 mt-5 block text-xs font-bold text-slate-600" for="member-name">Full name</label><input id="member-name" name="name" required maxlength="80" autocomplete="name" value="${formResident ? escapeHtml(formResident.name) : ""}" placeholder="e.g. Priya Patel" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-email">Email address (login)</label><input id="member-email" name="email" type="email" required maxlength="120" autocomplete="email" value="${formResident ? escapeHtml(formResident.email) : ""}" placeholder="member@example.com" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-room">Room number</label><input id="member-room" name="room" required maxlength="30" value="${formResident ? escapeHtml(formResident.room) : ""}" placeholder="e.g. C-105" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-rent">Monthly rent (₹)</label><input id="member-rent" name="rent" type="number" min="0" step="1" required value="${formResident ? Number(formResident.rent || 0) : 8500}" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-password">${formResident ? "Password" : "Temporary password"}</label><input id="member-password" name="password" type="text" minlength="6" maxlength="72" required autocomplete="new-password" value="${formResident ? escapeHtml(formResident.password) : ""}" placeholder="At least 6 characters" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><button type="submit" class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl ${formResident ? "bg-amber-600 hover:bg-amber-700" : "bg-forest-800 hover:bg-forest-700"} px-4 py-3 text-sm font-bold text-white transition"><i class="fa-solid ${formResident ? "fa-floppy-disk" : "fa-user-plus"}" aria-hidden="true"></i>${formResident ? "Save member changes" : "Create member login"}</button>${formResident ? `<button type="button" id="cancel-member-edit" class="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50">Cancel edit</button>` : ""}<p class="mt-3 text-[10px] leading-4 text-slate-400">Share login details with the resident. Demo only: credentials are stored in this browser.</p></form><section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="flex items-center justify-between border-b border-slate-100 px-5 py-5"><div><h2 class="display font-extrabold text-slate-900">Resident accounts</h2><p class="mt-1 text-xs text-slate-400">Each member signs into their own student portal.</p></div><span class="rounded-full bg-forest-50 px-3 py-1 text-xs font-bold text-forest-700">${data.residents.length} ${data.residents.length === 1 ? "member" : "members"}</span></div><div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Member</th><th class="px-5 py-3">Room</th><th class="px-5 py-3">Monthly rent</th><th class="px-5 py-3">Account</th><th class="px-5 py-3 text-right">Action</th></tr></thead><tbody>${members}</tbody></table></div></section></div>`;
+      return `${sectionHeading("Your Areca community", "Manage members", "Add or update resident profiles. Login accounts are managed securely in Firebase Authentication.")}<div class="grid items-start gap-5 xl:grid-cols-[.8fr_1.2fr]"><form id="member-form" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="mb-5 flex h-11 w-11 items-center justify-center rounded-xl ${formResident ? "bg-amber-50 text-amber-700" : "bg-forest-50 text-forest-700"}"><i class="fa-solid ${formResident ? "fa-user-pen" : "fa-user-plus"}" aria-hidden="true"></i></div><h2 class="display text-base font-extrabold text-slate-900">${formResident ? "Edit resident" : "Add a resident"}</h2><p class="mt-1 text-xs leading-5 text-slate-400">${formResident ? "Update this member’s profile details." : "Create a profile for a resident who already has a Firebase login."}</p><label class="mb-2 mt-5 block text-xs font-bold text-slate-600" for="member-name">Full name</label><input id="member-name" name="name" required maxlength="80" autocomplete="name" value="${formResident ? escapeHtml(formResident.name) : ""}" placeholder="e.g. Priya Patel" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-email">Email address (login)</label><input id="member-email" name="email" type="email" required maxlength="120" autocomplete="email" value="${formResident ? escapeHtml(formResident.email) : ""}" placeholder="member@example.com" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-room">Room number</label><input id="member-room" name="room" required maxlength="30" value="${formResident ? escapeHtml(formResident.room) : ""}" placeholder="e.g. C-105" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-rent">Monthly rent (₹)</label><input id="member-rent" name="rent" type="number" min="0" step="1" required value="${formResident ? Number(formResident.rent || 0) : 8500}" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><button type="submit" class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl ${formResident ? "bg-amber-600 hover:bg-amber-700" : "bg-forest-800 hover:bg-forest-700"} px-4 py-3 text-sm font-bold text-white transition"><i class="fa-solid ${formResident ? "fa-floppy-disk" : "fa-user-plus"}" aria-hidden="true"></i>${formResident ? "Save member changes" : "Save member profile"}</button>${formResident ? `<button type="button" id="cancel-member-edit" class="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50">Cancel edit</button>` : ""}<p class="mt-3 text-[10px] leading-4 text-slate-500">First add the resident under Firebase Console → Authentication → Users → Add user, then enter the same email here. Residents will need to verify their email on first sign-in. Passwords are never stored in the portal database. If you change a member’s email here, update it in Authentication too.</p></form><section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="flex items-center justify-between border-b border-slate-100 px-5 py-5"><div><h2 class="display font-extrabold text-slate-900">Resident accounts</h2><p class="mt-1 text-xs text-slate-400">Each member signs into their own student portal.</p></div><span class="rounded-full bg-forest-50 px-3 py-1 text-xs font-bold text-forest-700">${data.residents.length} ${data.residents.length === 1 ? "member" : "members"}</span></div><div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Member</th><th class="px-5 py-3">Room</th><th class="px-5 py-3">Monthly rent</th><th class="px-5 py-3">Account</th><th class="px-5 py-3 text-right">Action</th></tr></thead><tbody>${members}</tbody></table></div></section></div>`;
     }
 
     function renderStudentDashboard() {
@@ -507,18 +663,24 @@
           currentInput.addEventListener("input", () => currentInput.setCustomValidity(""), { once: true });
           return;
         }
-        data.electricityByRoom[form.dataset.electricityRoom] = { previousReading, currentReading, ratePerUnit, sharing };
-        if (saveData()) {
+        const electricityByRoom = {
+          ...data.electricityByRoom,
+          [form.dataset.electricityRoom]: { previousReading, currentReading, ratePerUnit, sharing }
+        };
+        db.collection("settings").doc("main").set({
+          meal: data.meal,
+          electricityByRoom
+        }, { merge: true }).then(() => {
           renderApp();
           showToast("Meter readings saved. The electricity bill and resident shares are calculated.");
-        }
+        }).catch(showSaveError);
       }));
 
       const memberForm = document.getElementById("member-form");
       if (memberForm) {
         const memberEmail = document.getElementById("member-email");
         memberEmail.addEventListener("input", () => memberEmail.setCustomValidity(""));
-        memberForm.addEventListener("submit", event => {
+        memberForm.addEventListener("submit", async event => {
           event.preventDefault();
           if (!memberForm.reportValidity()) return;
           const form = new FormData(memberForm);
@@ -535,32 +697,35 @@
           const updatedResident = {
             name: String(form.get("name")).trim(),
             email,
-            password: String(form.get("password")),
             room: String(form.get("room")).trim(),
-            rent: Number(form.get("rent"))
+            rent: Number(form.get("rent")),
+            rentPaid: Boolean(data.rentPaidBy[editingMemberEmail || email])
           };
           const wasEditing = Boolean(editingMemberEmail);
-          if (wasEditing) {
-            const residentIndex = data.residents.findIndex(resident => resident.email === editingMemberEmail);
-            if (residentIndex === -1) return;
-            data.residents[residentIndex] = updatedResident;
-            if (email !== editingMemberEmail) {
-              data.rentPaidBy[email] = Boolean(data.rentPaidBy[editingMemberEmail]);
-              delete data.rentPaidBy[editingMemberEmail];
-              data.complaints.forEach(complaint => {
-                if (complaint.residentEmail === editingMemberEmail) complaint.residentEmail = email;
-              });
+          const previousEmail = editingMemberEmail;
+          try {
+            if (wasEditing && email !== previousEmail) {
+              const complaintSnapshot = await db.collection("complaints").where("residentEmail", "==", previousEmail).get();
+              await db.collection("residents").doc(email).set(updatedResident);
+              for (let offset = 0; offset < complaintSnapshot.docs.length; offset += 400) {
+                const batch = db.batch();
+                complaintSnapshot.docs.slice(offset, offset + 400).forEach(complaint => {
+                  batch.update(complaint.ref, { residentEmail: email });
+                });
+                await batch.commit();
+              }
+              await db.collection("residents").doc(previousEmail).delete();
+              showToast("Profile updated. Also update this member’s email in Firebase Authentication.");
+            } else {
+              await db.collection("residents").doc(email).set(updatedResident);
+              showToast(wasEditing
+                ? `Member details updated for ${updatedResident.name}.`
+                : `Profile saved for ${updatedResident.name}.`);
             }
             editingMemberEmail = null;
-          } else {
-            data.residents.push(updatedResident);
-            data.rentPaidBy[email] = false;
-          }
-          if (saveData()) {
             renderApp();
-            showToast(wasEditing
-              ? `Member details updated for ${updatedResident.name}.`
-              : `Student login created for ${updatedResident.name}. Share their email and password with them.`);
+          } catch (error) {
+            showSaveError(error);
           }
         });
       }
@@ -569,43 +734,80 @@
       if (complaintForm) {
         const description = document.getElementById("description");
         description.addEventListener("input", () => document.getElementById("character-count").textContent = `${description.value.length}/500`);
-        complaintForm.addEventListener("submit", event => {
+        complaintForm.addEventListener("submit", async event => {
           event.preventDefault();
           if (!complaintForm.reportValidity()) return;
           const form = new FormData(complaintForm);
           const details = String(form.get("description")).trim();
           if (!details) { description.setCustomValidity("Please add a description of the issue."); description.reportValidity(); return; }
           description.setCustomValidity("");
-          data.complaints.unshift({ id: `AR-${Date.now().toString().slice(-6)}`, residentEmail: currentResident.email, category: String(form.get("category")), description: details, date: new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date()), status: "Pending" });
-          if (saveData()) { renderApp(); showToast("Your request has been shared with the Areca team."); }
+          const complaint = {
+            residentEmail: currentResident.email,
+            category: String(form.get("category")),
+            description: details,
+            date: new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date()),
+            status: "Pending",
+            createdAt: Date.now()
+          };
+          try {
+            await db.collection("complaints").add(complaint);
+            showToast("Your request has been shared with the Areca team.");
+          } catch (error) {
+            showSaveError(error);
+          }
         });
       }
-      document.querySelectorAll(".meal-form").forEach(form => form.addEventListener("submit", event => {
+      document.querySelectorAll(".meal-form").forEach(form => form.addEventListener("submit", async event => {
         event.preventDefault();
         const meal = new FormData(form).get("meal").toString().trim();
         if (!meal) return;
-        data.meal[form.dataset.meal] = meal;
-        if (saveData()) { renderApp(); showToast("Menu updated for all residents."); }
+        const updatedMeal = { ...data.meal, [form.dataset.meal]: meal };
+        try {
+          await db.collection("settings").doc("main").set({ meal: updatedMeal }, { merge: true });
+          showToast("Menu updated for all residents.");
+        } catch (error) {
+          showSaveError(error);
+        }
       }));
       const noticeForm = document.getElementById("notice-form");
-      if (noticeForm) noticeForm.addEventListener("submit", event => {
+      if (noticeForm) noticeForm.addEventListener("submit", async event => {
         event.preventDefault();
         if (!noticeForm.reportValidity()) return;
         const form = new FormData(noticeForm);
-        data.notices.unshift({ id: `notice-${Date.now()}`, tag: String(form.get("tag")), title: String(form.get("title")).trim(), body: String(form.get("body")).trim(), date: new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date()), author: "Areca Admin" });
-        if (saveData()) { renderApp(); showToast("Announcement published to the student portal."); }
+        const notice = {
+          tag: String(form.get("tag")),
+          title: String(form.get("title")).trim(),
+          body: String(form.get("body")).trim(),
+          date: new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date()),
+          author: "Areca Admin",
+          createdAt: Date.now()
+        };
+        try {
+          await db.collection("notices").add(notice);
+          showToast("Announcement published to the student portal.");
+        } catch (error) {
+          showSaveError(error);
+        }
       });
-      document.querySelectorAll("[data-delete-notice]").forEach(button => button.addEventListener("click", () => {
-        data.notices = data.notices.filter(notice => notice.id !== button.dataset.deleteNotice);
-        if (saveData()) { renderApp(); showToast("Announcement removed."); }
+      document.querySelectorAll("[data-delete-notice]").forEach(button => button.addEventListener("click", async () => {
+        try {
+          await db.collection("notices").doc(button.dataset.deleteNotice).delete();
+          showToast("Announcement removed.");
+        } catch (error) {
+          showSaveError(error);
+        }
       }));
     }
 
-    function updateComplaintStatus(id, status) {
+    async function updateComplaintStatus(id, status) {
       const complaint = data.complaints.find(item => item.id === id);
       if (!complaint || !["Pending", "Resolved"].includes(status)) return;
-      complaint.status = status;
-      if (saveData()) { renderApp(); showToast(`Request marked ${status.toLowerCase()}. Student portal updated.`); }
+      try {
+        await db.collection("complaints").doc(id).update({ status });
+        showToast(`Request marked ${status.toLowerCase()}. Student portal updated.`);
+      } catch (error) {
+        showSaveError(error);
+      }
     }
 
     function showPaymentDemo() {
@@ -616,12 +818,15 @@
       }
     }
 
-    function toggleResidentRent(email) {
-      data.rentPaidBy[email] = !data.rentPaidBy[email];
-      if (saveData()) {
-        renderApp();
-        const resident = data.residents.find(member => member.email === email);
-        showToast(`Rent marked ${data.rentPaidBy[email] ? "paid" : "due"} for ${resident?.name || "resident"}.`);
+    async function toggleResidentRent(email) {
+      const resident = data.residents.find(member => member.email === email);
+      if (!resident) return;
+      const rentPaid = !data.rentPaidBy[email];
+      try {
+        await db.collection("residents").doc(email).update({ rentPaid });
+        showToast(`Rent marked ${rentPaid ? "paid" : "due"} for ${resident.name || "resident"}.`);
+      } catch (error) {
+        showSaveError(error);
       }
     }
 
@@ -632,20 +837,46 @@
     }
 
     document.querySelectorAll(".login-tab").forEach(tab => tab.addEventListener("click", () => setLoginRole(tab.dataset.role)));
-    document.getElementById("login-form").addEventListener("submit", event => {
+    document.getElementById("login-form").addEventListener("submit", async event => {
       event.preventDefault();
       const email = document.getElementById("login-email").value.trim().toLowerCase();
       const password = document.getElementById("login-password").value;
-      const account = selectedLoginRole === "admin"
-        ? (email === adminAccount.email ? adminAccount : null)
-        : data.residents.find(resident => resident.email.toLowerCase() === email);
-      if (!account || password !== account.password) {
-        const error = document.getElementById("login-error");
-        error.textContent = `Those details don’t match the ${selectedLoginRole} demo account. Try the credentials shown below.`;
-        error.classList.remove("hidden");
+      expectedLoginRole = selectedLoginRole;
+      try {
+        await auth.signInWithEmailAndPassword(email, password);
+      } catch (error) {
+        expectedLoginRole = null;
+        const message = error.code === "auth/invalid-credential"
+          ? "Email or password is incorrect."
+          : error.code === "auth/too-many-requests"
+            ? "Too many sign-in attempts. Please wait and try again."
+            : error.code === "auth/unauthorized-domain"
+              ? "This website domain is not authorized. Add it under Firebase Authentication → Settings → Authorized domains."
+              : error.code === "auth/operation-not-allowed"
+                ? "Email/Password sign-in is not enabled in Firebase Authentication."
+            : "Could not sign in. Check your connection and Firebase Authentication setup.";
+        const loginError = document.getElementById("login-error");
+        loginError.textContent = message;
+        loginError.classList.remove("hidden");
+      }
+    });
+    auth.onAuthStateChanged(user => {
+      if (!user) {
+        clearCloudListeners();
+        handledAuthUid = null;
+        document.getElementById("app-screen").classList.remove("active");
+        document.getElementById("login-screen").classList.add("active");
         return;
       }
-      logIn(selectedLoginRole, selectedLoginRole === "admin" ? adminAccount : account);
+      if (handledAuthUid === user.uid) return;
+      handledAuthUid = user.uid;
+      enterPortal(user).catch(error => {
+        const loginError = document.getElementById("login-error");
+        loginError.textContent = error.message || "Could not load your portal data.";
+        loginError.classList.remove("hidden");
+        console.error("Could not open Areca portal:", error);
+        auth.signOut().catch(signOutError => console.error("Could not sign out rejected Firebase account:", signOutError));
+      });
     });
     document.getElementById("logout-button").addEventListener("click", logOut);
     document.getElementById("header-logout-button").addEventListener("click", logOut);
@@ -653,23 +884,6 @@
     document.getElementById("close-sidebar").addEventListener("click", () => setSidebarOpen(false));
     document.getElementById("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
     document.addEventListener("keydown", event => { if (event.key === "Escape") setSidebarOpen(false); });
-    window.addEventListener("storage", event => {
-      if (event.key !== STORAGE_KEY || !event.newValue) return;
-      try {
-        const updated = JSON.parse(event.newValue);
-        if (!Array.isArray(updated.complaints) || !Array.isArray(updated.notices) || !Array.isArray(updated.residents) || !updated.meal) throw new Error("Shared portal data is invalid.");
-        updated.electricityByRoom = updated.electricityByRoom && typeof updated.electricityByRoom === "object" && !Array.isArray(updated.electricityByRoom) ? updated.electricityByRoom : structuredClone(initialData.electricityByRoom);
-        data = updated;
-        if (currentRole === "student") {
-          currentResident = data.residents.find(resident => resident.email === currentResident?.email);
-          if (!currentResident) { logOut(); showToast("This resident account is no longer available."); return; }
-        }
-        if (document.getElementById("app-screen").classList.contains("active")) renderApp();
-      } catch (error) {
-        console.error("Could not sync Areca portal data from another tab:", error);
-        showToast("Could not sync updates from the other portal.");
-      }
-    });
     setLoginRole("student");
   </script>
 </body>
