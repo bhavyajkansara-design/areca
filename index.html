@@ -180,6 +180,7 @@
     let currentSection = "dashboard";
     let currentResident = null;
     let selectedLoginRole = "student";
+    let editingMemberEmail = null;
     let toastTimer;
 
     function loadData() {
@@ -390,8 +391,11 @@
     }
 
     function renderMembers() {
-      const members = data.residents.map(resident => `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)}</p></td><td class="px-5 py-4 text-slate-600">${escapeHtml(resident.room)}</td><td class="px-5 py-4 text-slate-600">₹${Number(resident.rent || 0).toLocaleString("en-IN")}</td><td class="px-5 py-4"><span class="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest-700">Active</span></td></tr>`).join("");
-      return `${sectionHeading("Your Areca community", "Manage members", "Add as many resident accounts as you need. Each member can sign in with their own student credentials.")}<div class="grid items-start gap-5 xl:grid-cols-[.8fr_1.2fr]"><form id="member-form" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="mb-5 flex h-11 w-11 items-center justify-center rounded-xl bg-forest-50 text-forest-700"><i class="fa-solid fa-user-plus" aria-hidden="true"></i></div><h2 class="display text-base font-extrabold text-slate-900">Add a resident</h2><p class="mt-1 text-xs leading-5 text-slate-400">Create a new login and room profile for your member.</p><label class="mb-2 mt-5 block text-xs font-bold text-slate-600" for="member-name">Full name</label><input id="member-name" name="name" required maxlength="80" autocomplete="name" placeholder="e.g. Priya Patel" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-email">Email address (login)</label><input id="member-email" name="email" type="email" required maxlength="120" autocomplete="email" placeholder="member@example.com" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-room">Room number</label><input id="member-room" name="room" required maxlength="30" placeholder="e.g. C-105" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-rent">Monthly rent (₹)</label><input id="member-rent" name="rent" type="number" min="0" step="1" required value="8500" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-password">Temporary password</label><input id="member-password" name="password" type="text" minlength="6" maxlength="72" required autocomplete="new-password" placeholder="At least 6 characters" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><button type="submit" class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-forest-800 px-4 py-3 text-sm font-bold text-white transition hover:bg-forest-700"><i class="fa-solid fa-user-plus" aria-hidden="true"></i>Create member login</button><p class="mt-3 text-[10px] leading-4 text-slate-400">Share the login email and temporary password with the resident. Demo only: credentials are stored in this browser.</p></form><section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="flex items-center justify-between border-b border-slate-100 px-5 py-5"><div><h2 class="display font-extrabold text-slate-900">Resident accounts</h2><p class="mt-1 text-xs text-slate-400">Each member signs into their own student portal.</p></div><span class="rounded-full bg-forest-50 px-3 py-1 text-xs font-bold text-forest-700">${data.residents.length} ${data.residents.length === 1 ? "member" : "members"}</span></div><div class="overflow-x-auto"><table class="w-full min-w-[560px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Member</th><th class="px-5 py-3">Room</th><th class="px-5 py-3">Monthly rent</th><th class="px-5 py-3">Account</th></tr></thead><tbody>${members}</tbody></table></div></section></div>`;
+      const editing = editingMemberEmail ? data.residents.find(resident => resident.email === editingMemberEmail) : null;
+      if (editingMemberEmail && !editing) editingMemberEmail = null;
+      const formResident = editing || null;
+      const members = data.residents.map(resident => `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)}</p></td><td class="px-5 py-4 text-slate-600">${escapeHtml(resident.room)}</td><td class="px-5 py-4 text-slate-600">₹${Number(resident.rent || 0).toLocaleString("en-IN")}</td><td class="px-5 py-4"><span class="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest-700">Active</span></td><td class="px-5 py-4 text-right"><button type="button" data-edit-member="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:border-forest-200 hover:bg-forest-50 hover:text-forest-800"><i class="fa-solid fa-pen mr-1" aria-hidden="true"></i>Edit</button></td></tr>`).join("");
+      return `${sectionHeading("Your Areca community", "Manage members", "Add or update resident accounts and each member’s details.")}<div class="grid items-start gap-5 xl:grid-cols-[.8fr_1.2fr]"><form id="member-form" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="mb-5 flex h-11 w-11 items-center justify-center rounded-xl ${formResident ? "bg-amber-50 text-amber-700" : "bg-forest-50 text-forest-700"}"><i class="fa-solid ${formResident ? "fa-user-pen" : "fa-user-plus"}" aria-hidden="true"></i></div><h2 class="display text-base font-extrabold text-slate-900">${formResident ? "Edit resident" : "Add a resident"}</h2><p class="mt-1 text-xs leading-5 text-slate-400">${formResident ? "Update this member’s profile and login details." : "Create a new login and room profile for your member."}</p><label class="mb-2 mt-5 block text-xs font-bold text-slate-600" for="member-name">Full name</label><input id="member-name" name="name" required maxlength="80" autocomplete="name" value="${formResident ? escapeHtml(formResident.name) : ""}" placeholder="e.g. Priya Patel" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-email">Email address (login)</label><input id="member-email" name="email" type="email" required maxlength="120" autocomplete="email" value="${formResident ? escapeHtml(formResident.email) : ""}" placeholder="member@example.com" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-room">Room number</label><input id="member-room" name="room" required maxlength="30" value="${formResident ? escapeHtml(formResident.room) : ""}" placeholder="e.g. C-105" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-rent">Monthly rent (₹)</label><input id="member-rent" name="rent" type="number" min="0" step="1" required value="${formResident ? Number(formResident.rent || 0) : 8500}" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-password">${formResident ? "Password" : "Temporary password"}</label><input id="member-password" name="password" type="text" minlength="6" maxlength="72" required autocomplete="new-password" value="${formResident ? escapeHtml(formResident.password) : ""}" placeholder="At least 6 characters" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"><button type="submit" class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl ${formResident ? "bg-amber-600 hover:bg-amber-700" : "bg-forest-800 hover:bg-forest-700"} px-4 py-3 text-sm font-bold text-white transition"><i class="fa-solid ${formResident ? "fa-floppy-disk" : "fa-user-plus"}" aria-hidden="true"></i>${formResident ? "Save member changes" : "Create member login"}</button>${formResident ? `<button type="button" id="cancel-member-edit" class="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50">Cancel edit</button>` : ""}<p class="mt-3 text-[10px] leading-4 text-slate-400">Share login details with the resident. Demo only: credentials are stored in this browser.</p></form><section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="flex items-center justify-between border-b border-slate-100 px-5 py-5"><div><h2 class="display font-extrabold text-slate-900">Resident accounts</h2><p class="mt-1 text-xs text-slate-400">Each member signs into their own student portal.</p></div><span class="rounded-full bg-forest-50 px-3 py-1 text-xs font-bold text-forest-700">${data.residents.length} ${data.residents.length === 1 ? "member" : "members"}</span></div><div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Member</th><th class="px-5 py-3">Room</th><th class="px-5 py-3">Monthly rent</th><th class="px-5 py-3">Account</th><th class="px-5 py-3 text-right">Action</th></tr></thead><tbody>${members}</tbody></table></div></section></div>`;
     }
 
     function renderStudentDashboard() {
@@ -474,6 +478,16 @@
     }
 
     function attachForms() {
+      document.querySelectorAll("[data-edit-member]").forEach(button => button.addEventListener("click", () => {
+        editingMemberEmail = button.dataset.editMember;
+        renderApp();
+        document.getElementById("member-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }));
+      document.getElementById("cancel-member-edit")?.addEventListener("click", () => {
+        editingMemberEmail = null;
+        renderApp();
+      });
+
       document.querySelectorAll("[data-electricity-room]").forEach(form => form.addEventListener("submit", event => {
         event.preventDefault();
         if (!form.reportValidity()) return;
@@ -509,24 +523,44 @@
           if (!memberForm.reportValidity()) return;
           const form = new FormData(memberForm);
           const email = String(form.get("email")).trim().toLowerCase();
-          if (email === adminAccount.email || data.residents.some(resident => resident.email.toLowerCase() === email)) {
+          const duplicate = data.residents.some(resident =>
+            resident.email.toLowerCase() === email && resident.email !== editingMemberEmail
+          );
+          if (email === adminAccount.email || duplicate) {
             memberEmail.setCustomValidity("A member with this email already exists.");
             memberEmail.reportValidity();
             return;
           }
           memberEmail.setCustomValidity("");
-          const resident = {
+          const updatedResident = {
             name: String(form.get("name")).trim(),
             email,
             password: String(form.get("password")),
             room: String(form.get("room")).trim(),
             rent: Number(form.get("rent"))
           };
-          data.residents.push(resident);
-          data.rentPaidBy[email] = false;
+          const wasEditing = Boolean(editingMemberEmail);
+          if (wasEditing) {
+            const residentIndex = data.residents.findIndex(resident => resident.email === editingMemberEmail);
+            if (residentIndex === -1) return;
+            data.residents[residentIndex] = updatedResident;
+            if (email !== editingMemberEmail) {
+              data.rentPaidBy[email] = Boolean(data.rentPaidBy[editingMemberEmail]);
+              delete data.rentPaidBy[editingMemberEmail];
+              data.complaints.forEach(complaint => {
+                if (complaint.residentEmail === editingMemberEmail) complaint.residentEmail = email;
+              });
+            }
+            editingMemberEmail = null;
+          } else {
+            data.residents.push(updatedResident);
+            data.rentPaidBy[email] = false;
+          }
           if (saveData()) {
             renderApp();
-            showToast(`Student login created for ${resident.name}. Share their email and password with them.`);
+            showToast(wasEditing
+              ? `Member details updated for ${updatedResident.name}.`
+              : `Student login created for ${updatedResident.name}. Share their email and password with them.`);
           }
         });
       }
