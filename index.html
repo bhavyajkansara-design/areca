@@ -140,6 +140,7 @@
           <div class="flex items-center gap-3">
             <span id="header-role" class="hidden rounded-full bg-forest-50 px-3 py-1.5 text-[10px] font-bold text-forest-700 sm:inline-flex">Student portal</span>
             <span id="header-avatar" class="flex h-9 w-9 items-center justify-center rounded-full bg-forest-100 text-xs font-extrabold text-forest-800">AS</span>
+            <button id="header-logout-button" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 transition hover:border-forest-200 hover:bg-forest-50 hover:text-forest-800" type="button"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>Sign out</span></button>
           </div>
         </div>
       </header>
@@ -613,6 +614,7 @@
       logIn(selectedLoginRole, selectedLoginRole === "admin" ? adminAccount : account);
     });
     document.getElementById("logout-button").addEventListener("click", logOut);
+    document.getElementById("header-logout-button").addEventListener("click", logOut);
     document.getElementById("open-sidebar").addEventListener("click", () => setSidebarOpen(true));
     document.getElementById("close-sidebar").addEventListener("click", () => setSidebarOpen(false));
     document.getElementById("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
