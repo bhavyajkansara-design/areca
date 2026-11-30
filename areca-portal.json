@@ -1,0 +1,154 @@
+{
+  "format": "areca-portal-export",
+  "version": 1,
+  "app": {
+    "name": "Areca By the Vatica",
+    "type": "resident portal",
+    "entryPoint": "index.html",
+    "storage": {
+      "type": "browser localStorage",
+      "key": "areca-vatica-portal-v1"
+    }
+  },
+  "authentication": {
+    "mode": "demo-only",
+    "warning": "Demo credentials are stored in the browser and are not secure authentication.",
+    "admin": {
+      "name": "Areca Admin",
+      "email": "admin@areca.in",
+      "password": "areca123",
+      "room": "Property manager"
+    },
+    "students": [
+      {
+        "name": "Max",
+        "email": "aditi@areca.in",
+        "password": "aditi123",
+        "room": "B-204",
+        "monthlyRent": 8500
+      },
+      {
+        "name": "Priya Patel",
+        "email": "priya@areca.in",
+        "password": "priya123",
+        "room": "B-204",
+        "monthlyRent": 8500
+      },
+      {
+        "name": "Rohan Mehta",
+        "email": "rohan@areca.in",
+        "password": "rohan123",
+        "room": "B-204",
+        "monthlyRent": 8500
+      },
+      {
+        "name": "Neha Singh",
+        "email": "neha@areca.in",
+        "password": "neha123",
+        "room": "B-204",
+        "monthlyRent": 8500
+      }
+    ]
+  },
+  "navigation": {
+    "student": [
+      "dashboard",
+      "food",
+      "payments",
+      "electricity",
+      "complaints",
+      "notices"
+    ],
+    "admin": [
+      "dashboard",
+      "members",
+      "complaints",
+      "notices",
+      "food",
+      "payments",
+      "electricity"
+    ],
+    "sharedActions": [
+      "sign out"
+    ]
+  },
+  "electricity": {
+    "billingMode": "per-room meter readings",
+    "unit": "kWh",
+    "formula": "(currentReading - previousReading) * ratePerUnit",
+    "contributionFormula": "roomBill / sharing",
+    "allowedSharing": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "rooms": {
+      "B-204": {
+        "previousReading": 0,
+        "currentReading": 0,
+        "ratePerUnit": 0,
+        "sharing": 4
+      }
+    }
+  },
+  "menu": {
+    "diet": "pure vegetarian",
+    "breakfast": "Vegetable poha, fresh fruit & masala chai",
+    "lunch": "Dal tadka, steamed rice & salad",
+    "snacks": "Vegetable pakora & ginger tea",
+    "dinner": "Paneer butter masala & jeera rice"
+  },
+  "rentPayments": {
+    "rentPaidBy": {
+      "aditi@areca.in": false,
+      "priya@areca.in": false,
+      "rohan@areca.in": false,
+      "neha@areca.in": false
+    }
+  },
+  "complaints": [
+    {
+      "id": "HH-0248",
+      "residentEmail": "aditi@areca.in",
+      "category": "Electrical",
+      "description": "Ceiling light flickers occasionally in the evening.",
+      "date": "15 Nov 2026",
+      "status": "Pending"
+    },
+    {
+      "id": "HH-0219",
+      "residentEmail": "aditi@areca.in",
+      "category": "Plumbing",
+      "description": "Bathroom tap was leaking near the sink.",
+      "date": "10 Nov 2026",
+      "status": "Resolved"
+    }
+  ],
+  "notices": [
+    {
+      "id": "notice-1",
+      "tag": "Important",
+      "title": "Water timing changed today",
+      "body": "Overhead tank maintenance is scheduled this evening. Water will be available from 6:00 PM to 8:00 PM. Please plan accordingly.",
+      "date": "17 Nov 2026",
+      "author": "Rakesh, Warden"
+    },
+    {
+      "id": "notice-2",
+      "tag": "Facilities",
+      "title": "Wi-Fi maintenance on Wednesday",
+      "body": "Our internet provider will carry out routine maintenance on 19 November between 11:00 AM and 12:00 PM. Wi-Fi may be briefly unavailable during this window.",
+      "date": "15 Nov 2026",
+      "author": "Areca Management"
+    },
+    {
+      "id": "notice-3",
+      "tag": "Community",
+      "title": "Join us for chai & board games",
+      "body": "Drop by the common room this Friday from 6:30 PM for chai, snacks and board games. Everyone is welcome.",
+      "date": "12 Nov 2026",
+      "author": "Your Areca team"
+    }
+  ]
+}
