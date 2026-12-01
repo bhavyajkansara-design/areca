@@ -198,6 +198,7 @@
     let selectedLoginRole = "student";
     let editingMemberEmail = null;
     let dataListeners = [];
+    let profileLogoutPending = false;
 
     function showSaveError(error) {
       console.error("Could not save Areca portal data:", error);
@@ -335,11 +336,24 @@
 
     function refreshPortalFromCloud(email, role) {
       const residentEmail = role === "student" ? email : null;
-      currentResident = residentEmail
+      const updatedResident = residentEmail
         ? data.residents.find(resident => resident.email === residentEmail) || null
         : null;
+      const appIsActive = document.getElementById("app-screen").classList.contains("active");
+      if (role === "student" && !updatedResident && appIsActive
+        && currentRole === role && firebaseAuth.currentUser?.email === email) {
+        if (!profileLogoutPending) {
+          profileLogoutPending = true;
+          logOut().then(() => {
+            profileLogoutPending = false;
+            showToast("Your resident profile was removed. Contact the Areca admin if this is unexpected.");
+          });
+        }
+        return;
+      }
+      currentResident = updatedResident;
       saveLocalData();
-      if (document.getElementById("app-screen").classList.contains("active")) renderApp();
+      if (appIsActive) renderApp();
     }
 
     function startDataListeners(email, role) {
@@ -619,7 +633,7 @@
       const editing = editingMemberEmail ? data.residents.find(resident => resident.email === editingMemberEmail) : null;
       if (editingMemberEmail && !editing) editingMemberEmail = null;
       const formResident = editing || null;
-      const members = data.residents.map(resident => `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)}</p></td><td class="px-5 py-4 text-slate-600">${escapeHtml(resident.room)}</td><td class="px-5 py-4 text-slate-600">₹${Number(resident.rent || 0).toLocaleString("en-IN")}</td><td class="px-5 py-4"><span class="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest-700">Active</span></td><td class="px-5 py-4 text-right"><button type="button" data-edit-member="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:border-forest-200 hover:bg-forest-50 hover:text-forest-800"><i class="fa-solid fa-pen mr-1" aria-hidden="true"></i>Edit</button></td></tr>`).join("");
+      const members = data.residents.map(resident => `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)}</p></td><td class="px-5 py-4 text-slate-600">${escapeHtml(resident.room)}</td><td class="px-5 py-4 text-slate-600">₹${Number(resident.rent || 0).toLocaleString("en-IN")}</td><td class="px-5 py-4"><span class="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest-700">Active</span></td><td class="px-5 py-4 text-right"><div class="flex justify-end gap-2"><button type="button" data-edit-member="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:border-forest-200 hover:bg-forest-50 hover:text-forest-800"><i class="fa-solid fa-pen mr-1" aria-hidden="true"></i>Edit</button><button type="button" data-delete-member="${escapeHtml(resident.email)}" aria-label="Remove ${escapeHtml(resident.name)}" class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"><i class="fa-regular fa-trash-can mr-1" aria-hidden="true"></i>Remove</button></div></td></tr>`).join("");
       return `${sectionHeading("Your Areca community", "Manage members", "Resident profiles are stored in Firebase and shared across devices.")}<div class="grid items-start gap-5 xl:grid-cols-[.8fr_1.2fr]">
         <form id="member-form" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6">
           <div class="mb-5 flex h-11 w-11 items-center justify-center rounded-xl ${formResident ? "bg-amber-50 text-amber-700" : "bg-forest-50 text-forest-700"}"><i class="fa-solid ${formResident ? "fa-user-pen" : "fa-user-plus"}" aria-hidden="true"></i></div>
@@ -728,6 +742,26 @@
         editingMemberEmail = button.dataset.editMember;
         renderApp();
         document.getElementById("member-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }));
+      document.querySelectorAll("[data-delete-member]").forEach(button => button.addEventListener("click", async () => {
+        const email = button.dataset.deleteMember;
+        const resident = data.residents.find(member => member.email === email);
+        if (!resident) return;
+        const confirmed = window.confirm(
+          `Remove ${resident.name} (${email}) from Areca? Their resident profile and rent status will be deleted, but complaint history and their Firebase Authentication account will remain.`
+        );
+        if (!confirmed) return;
+        try {
+          await firestore.collection("residents").doc(email).delete();
+          data.residents = data.residents.filter(member => member.email !== email);
+          delete data.rentPaidBy[email];
+          if (editingMemberEmail === email) editingMemberEmail = null;
+          saveLocalData();
+          renderApp();
+          showToast(`${resident.name} was removed from resident profiles.`);
+        } catch (error) {
+          showSaveError(error);
+        }
       }));
       document.getElementById("cancel-member-edit")?.addEventListener("click", () => {
         editingMemberEmail = null;
