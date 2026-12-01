@@ -82,7 +82,7 @@
             <div class="relative"><i class="fa-regular fa-envelope absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true"></i><input id="login-email" type="email" required autocomplete="username" placeholder="you@example.com" class="w-full rounded-xl border border-slate-200 bg-white py-3.5 pl-11 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"></div>
           </div>
           <div>
-            <div class="mb-2 flex items-center justify-between"><label id="login-password-label" for="login-password" class="text-xs font-bold text-slate-600">Password</label><span id="password-hint" class="text-[10px] font-medium text-slate-400">Firebase sign-in</span></div>
+            <div class="mb-2 flex items-center justify-between"><label id="login-password-label" for="login-password" class="text-xs font-bold text-slate-600">Password</label><span id="password-hint" class="text-[10px] font-medium text-slate-400">Demo password</span></div>
             <div class="relative"><i class="fa-solid fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true"></i><input id="login-password" type="password" required autocomplete="current-password" placeholder="Enter your password" class="w-full rounded-xl border border-slate-200 bg-white py-3.5 pl-11 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50"></div>
           </div>
           <p id="login-error" class="hidden rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700" role="alert"></p>
@@ -90,9 +90,9 @@
         </form>
 
         <div class="mt-6 rounded-xl border border-forest-100 bg-forest-50/70 p-3.5">
-          <p class="text-[10px] font-bold uppercase tracking-[.13em] text-forest-700"><i class="fa-solid fa-circle-info mr-1" aria-hidden="true"></i> Secure account access</p>
-          <p id="demo-credentials" class="mt-1.5 text-xs leading-5 text-slate-600">Sign in with the Firebase account created for your portal.</p>
-          <p class="mt-1 text-[10px] leading-4 text-slate-500">Your portal data is stored in Firebase and shared across your devices.</p>
+          <p class="text-[10px] font-bold uppercase tracking-[.13em] text-forest-700"><i class="fa-solid fa-circle-info mr-1" aria-hidden="true"></i> Demo login</p>
+          <p id="demo-credentials" class="mt-1.5 text-xs leading-5 text-slate-600">Use a demo account and any non-empty password.</p>
+          <p class="mt-1 text-[10px] leading-4 text-slate-500">Demo sign-in is not secure. Data is saved in this browser only and does not sync to other devices.</p>
         </div>
         <p class="mt-6 text-center text-[10px] text-slate-400">© 2026 Areca By the Vatica · Made for better everyday living</p>
       </div>
@@ -146,23 +146,7 @@
   </div>
   <div id="toast" class="pointer-events-none fixed bottom-5 left-1/2 z-50 hidden w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl bg-forest-900 px-4 py-3 text-sm font-medium text-white shadow-xl" role="status" aria-live="polite"></div>
 
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <script>
-    const firebaseConfig = {
-      apiKey: "AIzaSyCI9vvGw24qRUUkiumC64m9JnnQ0kQ90WQ",
-      authDomain: "areca-pg.firebaseapp.com",
-      projectId: "areca-pg",
-      storageBucket: "areca-pg.firebasestorage.app",
-      messagingSenderId: "449217501166",
-      appId: "1:449217501166:web:5167e9b596f44971eb20ff",
-      measurementId: "G-HM72Z5DLP9"
-    };
-    firebase.initializeApp(firebaseConfig);
-    const firebaseAuth = firebase.auth();
-    const residentProvisioningAuth = firebase.initializeApp(firebaseConfig, "residentProvisioning").auth();
-    const firestore = firebase.firestore();
     const adminAccount = { email: "admin@areca.in", name: "Areca Admin", room: "Property manager" };
     const initialData = {
       residents: [
@@ -192,14 +176,10 @@
     let currentResident = null;
     let selectedLoginRole = "student";
     let editingMemberEmail = null;
-    let dataListeners = [];
-    let profileLogoutPending = false;
 
     function showSaveError(error) {
       console.error("Could not save Areca portal data:", error);
-      showToast(error.code === "permission-denied"
-        ? "Firebase denied this change. Check the signed-in account and Firestore rules."
-        : "Could not sync changes to Firebase. Check your connection and try again.");
+      showToast("Could not save this change in the browser. Check available storage and try again.");
     }
 
     function escapeHtml(value) {
@@ -278,254 +258,19 @@
       localStorage.setItem(storageKey, JSON.stringify(data));
     }
 
-    function stopDataListeners() {
-      dataListeners.forEach(unsubscribe => unsubscribe());
-      dataListeners = [];
-    }
-
-    function getDocuments(snapshot) {
-      return snapshot.docs.map(document => ({ ...document.data(), id: document.id }));
-    }
-
-    function applyCloudData(cloudData, email, role) {
-      const defaults = structuredClone(initialData);
-      data = {
-        ...defaults,
-        residents: cloudData.residents,
-        complaints: cloudData.complaints.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)),
-        notices: cloudData.notices.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)),
-        rentPaidBy: Object.fromEntries(cloudData.residents.map(resident => [resident.email, Boolean(resident.rentPaid)])),
-        electricityByRoom: cloudData.electricityByRoom || defaults.electricityByRoom,
-        meal: { ...defaults.meal, ...(cloudData.meal || {}) }
-      };
-      currentResident = role === "student"
-        ? data.residents.find(resident => resident.email === email) || null
-        : null;
-      saveLocalData();
-    }
-
-    async function seedCloudData() {
-      const batch = firestore.batch();
-      data.residents.forEach(resident => {
-        batch.set(firestore.collection("residents").doc(resident.email), {
-          ...resident,
-          rentPaid: Boolean(data.rentPaidBy[resident.email])
-        });
-      });
-      data.complaints.forEach((complaint, index) => {
-        batch.set(firestore.collection("complaints").doc(complaint.id), {
-          ...complaint,
-          createdAt: complaint.createdAt || Date.now() - index
-        });
-      });
-      data.notices.forEach((notice, index) => {
-        batch.set(firestore.collection("notices").doc(notice.id), {
-          ...notice,
-          createdAt: notice.createdAt || Date.now() - index
-        });
-      });
-      batch.set(firestore.collection("settings").doc("meal"), data.meal);
-      batch.set(firestore.collection("settings").doc("electricity"), { rooms: data.electricityByRoom });
-      await batch.commit();
-    }
-
-    function refreshPortalFromCloud(email, role) {
-      const residentEmail = role === "student" ? email : null;
-      const updatedResident = residentEmail
-        ? data.residents.find(resident => resident.email === residentEmail) || null
-        : null;
-      const appIsActive = document.getElementById("app-screen").classList.contains("active");
-      if (role === "student" && !updatedResident && appIsActive
-        && currentRole === role && firebaseAuth.currentUser?.email === email) {
-        if (!profileLogoutPending) {
-          profileLogoutPending = true;
-          logOut().then(() => {
-            profileLogoutPending = false;
-            showToast("Your resident profile was removed. Contact the Areca admin if this is unexpected.");
-          });
-        }
-        return;
-      }
-      currentResident = updatedResident;
-      saveLocalData();
-      if (appIsActive) renderApp();
-    }
-
-    function startDataListeners(email, role) {
-      stopDataListeners();
-      const listen = (reference, onUpdate) => {
-        dataListeners.push(reference.onSnapshot(onUpdate, error => {
-          console.error("Could not receive live Areca updates:", error);
-          showToast("Live updates are unavailable. Check your connection and Firebase rules.");
-        }));
-      };
-      if (role === "admin") {
-        listen(firestore.collection("residents"), snapshot => {
-          data.residents = getDocuments(snapshot);
-          data.rentPaidBy = Object.fromEntries(data.residents.map(resident => [resident.email, Boolean(resident.rentPaid)]));
-          refreshPortalFromCloud(email, role);
-        });
-        listen(firestore.collection("complaints"), snapshot => {
-            data.complaints = getDocuments(snapshot).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-          refreshPortalFromCloud(email, role);
-        });
-      } else {
-        listen(firestore.collection("residents").doc(email), snapshot => {
-          data.residents = snapshot.exists ? [{ ...snapshot.data(), id: snapshot.id }] : [];
-          data.rentPaidBy = Object.fromEntries(data.residents.map(resident => [resident.email, Boolean(resident.rentPaid)]));
-          refreshPortalFromCloud(email, role);
-        });
-        listen(firestore.collection("complaints").where("residentEmail", "==", email), snapshot => {
-          data.complaints = getDocuments(snapshot).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-          refreshPortalFromCloud(email, role);
-        });
-      }
-      listen(firestore.collection("notices"), snapshot => {
-        data.notices = getDocuments(snapshot).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-        refreshPortalFromCloud(email, role);
-      });
-      listen(firestore.collection("settings").doc("meal"), snapshot => {
-        if (snapshot.exists) data.meal = { ...data.meal, ...snapshot.data() };
-        refreshPortalFromCloud(email, role);
-      });
-      listen(firestore.collection("settings").doc("electricity"), snapshot => {
-        if (snapshot.exists) data.electricityByRoom = snapshot.data().rooms || {};
-        refreshPortalFromCloud(email, role);
-      });
-    }
-
-    async function loadCloudData(email, role, allowSeed = true) {
-      stopDataListeners();
-      if (role === "admin") {
-        const [residents, complaints, notices, meal, electricity] = await Promise.all([
-          firestore.collection("residents").get(),
-          firestore.collection("complaints").get(),
-          firestore.collection("notices").get(),
-          firestore.collection("settings").doc("meal").get(),
-          firestore.collection("settings").doc("electricity").get()
-        ]);
-        const cloudIsEmpty = residents.empty && complaints.empty && notices.empty && !meal.exists && !electricity.exists;
-        if (allowSeed && cloudIsEmpty) {
-          data = loadLocalData();
-          await seedCloudData();
-          return loadCloudData(email, role, false);
-        }
-        applyCloudData({
-          residents: getDocuments(residents),
-          complaints: getDocuments(complaints),
-          notices: getDocuments(notices),
-          meal: meal.exists ? meal.data() : null,
-          electricityByRoom: electricity.exists ? electricity.data().rooms : null
-        }, email, role);
-      } else {
-        const [resident, complaints, notices, meal, electricity] = await Promise.all([
-          firestore.collection("residents").doc(email).get(),
-          firestore.collection("complaints").where("residentEmail", "==", email).get(),
-          firestore.collection("notices").get(),
-          firestore.collection("settings").doc("meal").get(),
-          firestore.collection("settings").doc("electricity").get()
-        ]);
-        applyCloudData({
-          residents: resident.exists ? [{ ...resident.data(), id: resident.id }] : [],
-          complaints: getDocuments(complaints),
-          notices: getDocuments(notices),
-          meal: meal.exists ? meal.data() : null,
-          electricityByRoom: electricity.exists ? electricity.data().rooms : null
-        }, email, role);
-      }
-      startDataListeners(email, role);
-    }
-
-    async function saveResidentCloud(resident) {
-      await firestore.collection("residents").doc(resident.email).set({
-        ...resident,
-        rentPaid: Boolean(resident.rentPaid)
-      });
-    }
-
-    async function saveSettingsCloud(setting, value) {
-      await firestore.collection("settings").doc(setting).set(value);
-    }
-
-    function authErrorMessage(error) {
-      if (error.code === "auth/email-already-in-use") return "An account already exists for this email. Switch to sign in; if it is unverified, we’ll send another verification email.";
-      if (error.code === "auth/weak-password") return "Choose a password with at least 8 characters.";
-      if (error.code === "auth/invalid-email") return "Enter a valid email address.";
-      if (error.code === "auth/operation-not-allowed") return "Email and password accounts are not enabled in Firebase Authentication.";
-      if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(error.code)) {
-        return "Email or password is incorrect. Check your account and try again.";
-      }
-      if (error.code === "auth/too-many-requests") return "Too many sign-in attempts. Please wait and try again.";
-      if (error.code === "auth/network-request-failed") return "Could not reach Firebase. Check your internet connection.";
-      if (error.code === "permission-denied") return "Firebase denied access. Check that the account and Firestore rules are set up correctly.";
-      return error.message || "Could not sign in.";
-    }
-
-    function memberAccountErrorMessage(error) {
-      if (error.code === "auth/email-already-in-use") return "A Firebase login already exists for this email. Use the member’s password-reset link instead.";
-      if (error.code === "auth/weak-password") return "Choose a password with at least 8 characters.";
-      if (error.code === "auth/invalid-email") return "Enter a valid email address.";
-      if (error.code === "auth/operation-not-allowed") return "Email and password accounts are not enabled in Firebase Authentication.";
-      if (error.code === "auth/unauthorized-domain") return "Add this website’s domain to Firebase Authentication’s Authorized domains.";
-      if (error.code === "auth/network-request-failed") return "Could not reach Firebase. Check your internet connection.";
-      if (error.code === "auth/too-many-requests") return "Too many account requests. Please wait and try again.";
-      return error.message || "Could not create the member login.";
-    }
-
-    async function createResidentLogin(email, password) {
-      if (currentRole !== "admin" || firebaseAuth.currentUser?.email !== adminAccount.email) {
-        throw new Error("Only the signed-in admin can create member logins.");
-      }
-      if (password.length < 8) throw new Error("Choose a password with at least 8 characters.");
-      await residentProvisioningAuth.setPersistence(firebase.auth.Auth.Persistence.NONE);
-      await residentProvisioningAuth.signOut();
-      const credential = await residentProvisioningAuth.createUserWithEmailAndPassword(email, password);
-      let verificationSent = true;
-      try {
-        await credential.user.sendEmailVerification();
-      } catch (error) {
-        verificationSent = false;
-        console.error("Could not send resident verification email:", error);
-      }
-      return { user: credential.user, verificationSent };
-    }
-
     function newRecordId(prefix) {
       return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     }
 
-    async function enterPortal(email, role, password) {
+    function enterPortal(email, role) {
+      let resident = null;
       if (role === "admin" && email !== adminAccount.email) {
-        throw new Error(`Use ${adminAccount.email} for the admin account.`);
+        throw new Error(`Use ${adminAccount.email} for the demo admin account.`);
       }
       if (role === "student" && email === adminAccount.email) throw new Error("Choose the Admin portal for the admin account.");
-      const credential = await firebaseAuth.signInWithEmailAndPassword(email, password);
-      if (role === "student" && !credential.user.emailVerified) {
-        let verificationError = null;
-        try {
-          await credential.user.sendEmailVerification();
-        } catch (error) {
-          verificationError = error;
-        }
-        await firebaseAuth.signOut();
-        if (verificationError) {
-          console.error("Could not send resident verification email:", verificationError);
-          throw new Error("Your email is not verified, and we couldn’t send a verification link. Check your connection and try again.");
-        }
-        throw new Error("We sent a verification email. Verify your email, then sign in again.");
-      }
-      try {
-        await loadCloudData(email, role);
-      } catch (error) {
-        stopDataListeners();
-        await firebaseAuth.signOut();
-        throw error;
-      }
-      const resident = role === "student" ? currentResident : null;
+      if (role === "student") resident = data.residents.find(member => member.email.toLowerCase() === email) || null;
       if (role === "student" && !resident) {
-        stopDataListeners();
-        await firebaseAuth.signOut();
-        throw new Error("No resident profile matches this account. Ask the Areca admin to add your profile.");
+        throw new Error("No demo resident profile matches this email. Ask the Areca admin to add your profile.");
       }
 
       selectedLoginRole = role;
@@ -562,20 +307,12 @@
       document.getElementById("login-email").value = "";
       document.getElementById("login-password").value = "";
       document.getElementById("demo-credentials").textContent = role === "admin"
-        ? "Use admin@areca.in and its Firebase password."
-        : "Use the email username and password provided by your admin. Verify your email before first sign-in.";
+        ? `Use ${adminAccount.email} and any non-empty password.`
+        : `For example, use ${data.residents[0]?.email || "a resident email listed in Manage members"} and any non-empty password.`;
       document.getElementById("login-error").classList.add("hidden");
     }
 
-    async function logOut() {
-      try {
-        await firebaseAuth.signOut();
-      } catch (error) {
-        showToast("Could not sign out. Check your connection and try again.");
-        console.error("Could not sign out from Firebase:", error);
-        return;
-      }
-      stopDataListeners();
+    function logOut() {
       document.getElementById("app-screen").classList.remove("active");
       document.getElementById("login-screen").classList.add("active");
       document.getElementById("login-error").classList.add("hidden");
@@ -653,7 +390,7 @@
             <div class="mb-5 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0"><h2 class="display text-base font-extrabold text-slate-900">Resident requests</h2><p class="mt-1 text-xs text-slate-400">Recent issues to keep an eye on</p></div><button data-go="complaints" class="shrink-0 text-xs font-bold text-forest-700">View all <i class="fa-solid fa-arrow-right ml-1" aria-hidden="true"></i></button></div>
             ${newest.length ? `<div class="space-y-3">${newest.map(item => { const resident = data.residents.find(member => member.email === item.residentEmail); return `<div class="flex min-w-0 items-start justify-between gap-3 rounded-xl bg-sand p-4"><div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><p class="text-sm font-bold text-slate-800">${escapeHtml(item.category)} · ${escapeHtml(item.id)}</p><span class="text-[10px] text-slate-400">Room ${escapeHtml(resident?.room || "—")}</span></div><p class="mt-1 truncate text-xs text-slate-500">${escapeHtml(item.description)}</p><p class="mt-2 text-[10px] text-slate-400">${escapeHtml(resident?.name || "Former resident")} · ${escapeHtml(item.date)}</p></div><select data-status-id="${escapeHtml(item.id)}" aria-label="Status for complaint ${escapeHtml(item.id)}" class="shrink-0 rounded-full border-0 ${item.status === "Pending" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"} px-2.5 py-1 text-[10px] font-bold outline-none"><option ${item.status === "Pending" ? "selected" : ""}>Pending</option><option ${item.status === "Resolved" ? "selected" : ""}>Resolved</option></select></div>`; }).join("")}</div>` : `<p class="py-8 text-center text-sm text-slate-400">No resident requests yet.</p>`}
           </article>
-          <article class="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="mb-5 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0"><h2 class="display text-base font-extrabold text-slate-900">Latest announcement</h2><p class="mt-1 text-xs text-slate-400">Shared with residents</p></div><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gold/15 text-amber-700"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i></span></div>${data.notices.length ? `<div class="rounded-xl bg-sand p-4"><p class="text-[10px] font-bold uppercase tracking-wider text-forest-600">${escapeHtml(data.notices[0].tag)} · ${escapeHtml(data.notices[0].date)}</p><h3 class="mt-2 text-sm font-bold text-slate-800">${escapeHtml(data.notices[0].title)}</h3><p class="mt-1 text-xs leading-5 text-slate-500">${escapeHtml(data.notices[0].body)}</p></div>` : `<p class="rounded-xl bg-sand p-4 text-sm text-slate-500">No announcements yet.</p>`}<button data-go="notices" class="mt-4 text-xs font-bold text-forest-700">Post an update <i class="fa-solid fa-arrow-right ml-1" aria-hidden="true"></i></button></article>
+          <article class="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="mb-5 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0"><h2 class="display text-base font-extrabold text-slate-900">Latest announcement</h2><p class="mt-1 text-xs text-slate-400">Saved in this browser</p></div><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gold/15 text-amber-700"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i></span></div>${data.notices.length ? `<div class="rounded-xl bg-sand p-4"><p class="text-[10px] font-bold uppercase tracking-wider text-forest-600">${escapeHtml(data.notices[0].tag)} · ${escapeHtml(data.notices[0].date)}</p><h3 class="mt-2 text-sm font-bold text-slate-800">${escapeHtml(data.notices[0].title)}</h3><p class="mt-1 text-xs leading-5 text-slate-500">${escapeHtml(data.notices[0].body)}</p></div>` : `<p class="rounded-xl bg-sand p-4 text-sm text-slate-500">No announcements yet.</p>`}<button data-go="notices" class="mt-4 text-xs font-bold text-forest-700">Post an update <i class="fa-solid fa-arrow-right ml-1" aria-hidden="true"></i></button></article>
         </div>`;
     }
 
@@ -670,29 +407,26 @@
       const editing = editingMemberEmail ? data.residents.find(resident => resident.email === editingMemberEmail) : null;
       if (editingMemberEmail && !editing) editingMemberEmail = null;
       const formResident = editing || null;
-      const members = data.residents.map(resident => `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)}</p></td><td class="px-5 py-4 text-slate-600">${escapeHtml(resident.room)}</td><td class="px-5 py-4 text-slate-600">₹${Number(resident.rent || 0).toLocaleString("en-IN")}</td><td class="px-5 py-4"><span class="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest-700">Active</span></td><td class="px-5 py-4 text-right"><div class="flex justify-end gap-2"><button type="button" data-reset-password="${escapeHtml(resident.email)}" class="whitespace-nowrap rounded-lg border border-forest-200 px-3 py-2 text-xs font-bold text-forest-700 hover:bg-forest-50"><i class="fa-regular fa-envelope mr-1" aria-hidden="true"></i>Send reset link</button><button type="button" data-edit-member="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:border-forest-200 hover:bg-forest-50 hover:text-forest-800"><i class="fa-solid fa-pen mr-1" aria-hidden="true"></i>Edit</button><button type="button" data-delete-member="${escapeHtml(resident.email)}" aria-label="Remove ${escapeHtml(resident.name)}" class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"><i class="fa-regular fa-trash-can mr-1" aria-hidden="true"></i>Remove</button></div></td></tr>`).join("");
-      return `${sectionHeading("Your Areca community", "Manage members", "Resident profiles are stored in Firebase and shared across devices.")}<div class="grid items-start gap-5 xl:grid-cols-[.8fr_1.2fr]">
+      const members = data.residents.map(resident => `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)}</p></td><td class="px-5 py-4 text-slate-600">${escapeHtml(resident.room)}</td><td class="px-5 py-4 text-slate-600">₹${Number(resident.rent || 0).toLocaleString("en-IN")}</td><td class="px-5 py-4"><span class="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest-700">Active</span></td><td class="px-5 py-4 text-right"><div class="flex justify-end gap-2"><button type="button" data-edit-member="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:border-forest-200 hover:bg-forest-50 hover:text-forest-800"><i class="fa-solid fa-pen mr-1" aria-hidden="true"></i>Edit</button><button type="button" data-delete-member="${escapeHtml(resident.email)}" aria-label="Remove ${escapeHtml(resident.name)}" class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"><i class="fa-regular fa-trash-can mr-1" aria-hidden="true"></i>Remove</button></div></td></tr>`).join("");
+      return `${sectionHeading("Your Areca community", "Manage members", "Resident profiles are saved in this browser only.")}<div class="grid items-start gap-5 xl:grid-cols-[.8fr_1.2fr]">
         <form id="member-form" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6">
           <div class="mb-5 flex h-11 w-11 items-center justify-center rounded-xl ${formResident ? "bg-amber-50 text-amber-700" : "bg-forest-50 text-forest-700"}"><i class="fa-solid ${formResident ? "fa-user-pen" : "fa-user-plus"}" aria-hidden="true"></i></div>
           <h2 class="display text-base font-extrabold text-slate-900">${formResident ? "Edit resident" : "Add a resident"}</h2>
-          <p class="mt-1 text-xs leading-5 text-slate-400">${formResident ? "Update this member’s profile details. Email addresses cannot be changed." : "Create the resident profile and set up their login. The username is their email address."}</p>
+          <p class="mt-1 text-xs leading-5 text-slate-400">${formResident ? "Update this member’s profile details. Email addresses cannot be changed." : "Add a demo resident profile. The resident email is used as the demo username."}</p>
           <label class="mb-2 mt-5 block text-xs font-bold text-slate-600" for="member-name">Full name</label>
           <input id="member-name" name="name" required maxlength="80" autocomplete="name" value="${formResident ? escapeHtml(formResident.name) : ""}" placeholder="e.g. Priya Patel" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
           <label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-email">Username / email address</label>
           <input id="member-email" name="email" type="email" required maxlength="120" autocomplete="email" value="${formResident ? escapeHtml(formResident.email) : ""}" ${formResident ? "readonly" : ""} placeholder="member@example.com" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
-          <label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-password">${formResident ? "Set login password (optional)" : "Set a password"}</label>
-          <input id="member-password" name="password" type="password" ${formResident ? "" : "required"} minlength="8" autocomplete="new-password" placeholder="${formResident ? "Leave blank to keep current login" : "At least 8 characters"}" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
-          <p class="mt-1 text-[10px] leading-4 text-slate-500">${formResident ? "Use this only if the member does not already have a Firebase login. If one exists, send a password reset link instead." : "Share this password securely. The member will also receive an email verification link. Passwords are never saved in the resident profile."}</p>
           <label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-room">Room number</label>
           <input id="member-room" name="room" required maxlength="30" value="${formResident ? escapeHtml(formResident.room) : ""}" placeholder="e.g. C-105" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
           <label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-rent">Monthly rent (₹)</label>
           <input id="member-rent" name="rent" type="number" min="0" step="1" required value="${formResident ? Number(formResident.rent || 0) : 8500}" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
-          <button type="submit" class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl ${formResident ? "bg-amber-600 hover:bg-amber-700" : "bg-forest-800 hover:bg-forest-700"} px-4 py-3 text-sm font-bold text-white transition"><i class="fa-solid ${formResident ? "fa-floppy-disk" : "fa-user-plus"}" aria-hidden="true"></i>${formResident ? "Save member changes" : "Create member & login"}</button>
+          <button type="submit" class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl ${formResident ? "bg-amber-600 hover:bg-amber-700" : "bg-forest-800 hover:bg-forest-700"} px-4 py-3 text-sm font-bold text-white transition"><i class="fa-solid ${formResident ? "fa-floppy-disk" : "fa-user-plus"}" aria-hidden="true"></i>${formResident ? "Save member changes" : "Add resident"}</button>
           <p id="member-error" class="mt-3 hidden rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700" role="alert"></p>
           ${formResident ? `<button type="button" id="cancel-member-edit" class="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50">Cancel edit</button>` : ""}
         </form>
         <section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft">
-          <div class="flex items-center justify-between border-b border-slate-100 px-5 py-5"><div><h2 class="display font-extrabold text-slate-900">Resident profiles</h2><p class="mt-1 text-xs text-slate-400">Shared profiles for resident accounts.</p></div><span class="rounded-full bg-forest-50 px-3 py-1 text-xs font-bold text-forest-700">${data.residents.length} ${data.residents.length === 1 ? "member" : "members"}</span></div>
+          <div class="flex items-center justify-between border-b border-slate-100 px-5 py-5"><div><h2 class="display font-extrabold text-slate-900">Resident profiles</h2><p class="mt-1 text-xs text-slate-400">Profiles saved in this browser.</p></div><span class="rounded-full bg-forest-50 px-3 py-1 text-xs font-bold text-forest-700">${data.residents.length} ${data.residents.length === 1 ? "member" : "members"}</span></div>
           <div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Member</th><th class="px-5 py-3">Room</th><th class="px-5 py-3">Monthly rent</th><th class="px-5 py-3">Profile</th><th class="px-5 py-3 text-right">Action</th></tr></thead><tbody>${members}</tbody></table></div>
         </section>
       </div>`;
@@ -783,16 +517,15 @@
         renderApp();
         document.getElementById("member-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
       }));
-      document.querySelectorAll("[data-delete-member]").forEach(button => button.addEventListener("click", async () => {
+      document.querySelectorAll("[data-delete-member]").forEach(button => button.addEventListener("click", () => {
         const email = button.dataset.deleteMember;
         const resident = data.residents.find(member => member.email === email);
         if (!resident) return;
         const confirmed = window.confirm(
-          `Remove ${resident.name} (${email}) from Areca? Their resident profile and rent status will be deleted, but complaint history and their Firebase Authentication account will remain.`
+          `Remove ${resident.name} (${email}) from this demo? Their resident profile and rent status will be deleted, but complaint history will remain.`
         );
         if (!confirmed) return;
         try {
-          await firestore.collection("residents").doc(email).delete();
           data.residents = data.residents.filter(member => member.email !== email);
           delete data.rentPaidBy[email];
           if (editingMemberEmail === email) editingMemberEmail = null;
@@ -803,35 +536,12 @@
           showSaveError(error);
         }
       }));
-      document.querySelectorAll("[data-reset-password]").forEach(button => button.addEventListener("click", async () => {
-        const email = button.dataset.resetPassword;
-        if (currentRole !== "admin" || firebaseAuth.currentUser?.email !== adminAccount.email) {
-          showToast("Only the admin can send member password reset links.");
-          return;
-        }
-        if (!window.confirm(`Send a password reset link to ${email}? The member will choose a new password.`)) return;
-        try {
-          await firebaseAuth.sendPasswordResetEmail(email);
-          showToast(`If a Firebase account exists for ${email}, a reset email has been sent.`);
-        } catch (error) {
-          console.error("Could not send member password reset email:", error);
-          if (error.code === "auth/too-many-requests") {
-            showToast("Too many reset requests. Please wait and try again.");
-          } else if (error.code === "auth/unauthorized-continue-uri" || error.code === "auth/unauthorized-domain") {
-            showToast("Add this website's domain to Firebase Authentication's Authorized domains.");
-          } else if (error.code === "auth/network-request-failed") {
-            showToast("Could not reach Firebase. Check your internet connection.");
-          } else {
-            showToast("Could not send the reset email. Check the member's Firebase Authentication account.");
-          }
-        }
-      }));
       document.getElementById("cancel-member-edit")?.addEventListener("click", () => {
         editingMemberEmail = null;
         renderApp();
       });
 
-      document.querySelectorAll("[data-electricity-room]").forEach(form => form.addEventListener("submit", async event => {
+      document.querySelectorAll("[data-electricity-room]").forEach(form => form.addEventListener("submit", event => {
         event.preventDefault();
         if (!form.reportValidity()) return;
         const values = new FormData(form);
@@ -855,11 +565,10 @@
           [form.dataset.electricityRoom]: { previousReading, currentReading, ratePerUnit, sharing }
         };
         try {
-          await saveSettingsCloud("electricity", { rooms: electricityByRoom });
           data.electricityByRoom = electricityByRoom;
           saveLocalData();
           renderApp();
-          showToast("Meter readings saved. The electricity bill and resident shares are calculated.");
+          showToast("Meter readings saved in this browser.");
         } catch (error) {
           showSaveError(error);
         }
@@ -868,9 +577,8 @@
       const memberForm = document.getElementById("member-form");
       if (memberForm) {
         const memberEmail = document.getElementById("member-email");
-        const memberPassword = document.getElementById("member-password");
         memberEmail.addEventListener("input", () => memberEmail.setCustomValidity(""));
-        memberForm.addEventListener("submit", async event => {
+        memberForm.addEventListener("submit", event => {
           event.preventDefault();
           if (!memberForm.reportValidity()) return;
           const form = new FormData(memberForm);
@@ -898,68 +606,26 @@
           };
           const wasEditing = Boolean(editingMemberEmail);
           const previousEmail = editingMemberEmail;
-          const password = String(form.get("password") || "");
-          let residentAuthUser = null;
-          let verificationSent = true;
-          let operationError = null;
           const submitButton = memberForm.querySelector('button[type="submit"]');
           submitButton.disabled = true;
           try {
-            if (!wasEditing || password) {
-              const provisioned = await createResidentLogin(email, password);
-              residentAuthUser = provisioned.user;
-              verificationSent = provisioned.verificationSent;
-            }
-            try {
-              await saveResidentCloud(updatedResident);
-            } catch (error) {
-              if (residentAuthUser) {
-                try {
-                  await residentAuthUser.delete();
-                  residentAuthUser = null;
-                } catch (rollbackError) {
-                  console.error("Could not roll back member login after profile save failed:", rollbackError);
-                  throw new Error("The profile could not be saved and the new login could not be removed. Do not retry with this email; contact support.");
-                }
-              }
-              throw error;
-            }
             const existingIndex = data.residents.findIndex(resident => resident.email === (previousEmail || email));
             if (existingIndex < 0) data.residents.push(updatedResident);
             else data.residents[existingIndex] = updatedResident;
             data.rentPaidBy[email] = updatedResident.rentPaid;
             saveLocalData();
-            showToast(wasEditing && !residentAuthUser
+            showToast(wasEditing
               ? `Member details updated for ${updatedResident.name}.`
-              : verificationSent
-                ? `Login created for ${updatedResident.name}. Username: ${email}. Verification email sent.`
-                : `Login created for ${updatedResident.name}, but verification email failed. The member can sign in to request another.`);
+              : `Demo resident profile added for ${updatedResident.name}.`);
             editingMemberEmail = null;
             renderApp();
           } catch (error) {
-            operationError = error;
+            console.error("Could not save resident profile:", error);
             const memberError = document.getElementById("member-error");
-            memberError.textContent = error.code === "permission-denied"
-              ? "Firebase denied the profile save. Check the signed-in admin account and Firestore rules."
-              : memberAccountErrorMessage(error);
+            memberError.textContent = "Could not save the resident profile in this browser. Check available storage and try again.";
             memberError.classList.remove("hidden");
           } finally {
             submitButton.disabled = false;
-            if (memberPassword) memberPassword.value = "";
-            if (residentAuthUser) {
-              try {
-                await residentProvisioningAuth.signOut();
-              } catch (error) {
-                console.error("Could not clear the temporary member-auth session:", error);
-                const message = "Could not clear the temporary login session. Close and reopen the app before continuing.";
-                if (operationError) {
-                  const memberError = document.getElementById("member-error");
-                  if (memberError) memberError.textContent = `${memberError.textContent} ${message}`;
-                } else {
-                  showToast(`Member was added, but ${message.toLowerCase()}`);
-                }
-              }
-            }
           }
         });
       }
@@ -968,7 +634,7 @@
       if (complaintForm) {
         const description = document.getElementById("description");
         description.addEventListener("input", () => document.getElementById("character-count").textContent = `${description.value.length}/500`);
-        complaintForm.addEventListener("submit", async event => {
+        complaintForm.addEventListener("submit", event => {
           event.preventDefault();
           if (!complaintForm.reportValidity()) return;
           const form = new FormData(complaintForm);
@@ -985,33 +651,31 @@
             createdAt: Date.now()
           };
           try {
-            await firestore.collection("complaints").doc(complaint.id).set(complaint);
             data.complaints = [complaint, ...data.complaints.filter(item => item.id !== complaint.id)];
             saveLocalData();
             renderApp();
-            showToast("Your request has been shared with the Areca team.");
+            showToast("Your request was saved in this browser.");
           } catch (error) {
             showSaveError(error);
           }
         });
       }
-      document.querySelectorAll(".meal-form").forEach(form => form.addEventListener("submit", async event => {
+      document.querySelectorAll(".meal-form").forEach(form => form.addEventListener("submit", event => {
         event.preventDefault();
         const meal = new FormData(form).get("meal").toString().trim();
         if (!meal) return;
         try {
           const updatedMeal = { ...data.meal, [form.dataset.meal]: meal };
-          await saveSettingsCloud("meal", updatedMeal);
           data.meal = updatedMeal;
           saveLocalData();
           renderApp();
-          showToast("Menu updated for all residents.");
+          showToast("Menu updated in this browser.");
         } catch (error) {
           showSaveError(error);
         }
       }));
       const noticeForm = document.getElementById("notice-form");
-      if (noticeForm) noticeForm.addEventListener("submit", async event => {
+      if (noticeForm) noticeForm.addEventListener("submit", event => {
         event.preventDefault();
         if (!noticeForm.reportValidity()) return;
         const form = new FormData(noticeForm);
@@ -1025,18 +689,16 @@
           createdAt: Date.now()
         };
         try {
-          await firestore.collection("notices").doc(notice.id).set(notice);
           data.notices = [notice, ...data.notices.filter(item => item.id !== notice.id)];
           saveLocalData();
           renderApp();
-          showToast("Announcement published to the student portal.");
+          showToast("Announcement saved in this browser.");
         } catch (error) {
           showSaveError(error);
         }
       });
-      document.querySelectorAll("[data-delete-notice]").forEach(button => button.addEventListener("click", async () => {
+      document.querySelectorAll("[data-delete-notice]").forEach(button => button.addEventListener("click", () => {
         try {
-          await firestore.collection("notices").doc(button.dataset.deleteNotice).delete();
           data.notices = data.notices.filter(notice => notice.id !== button.dataset.deleteNotice);
           saveLocalData();
           renderApp();
@@ -1047,11 +709,10 @@
       }));
     }
 
-    async function updateComplaintStatus(id, status) {
+    function updateComplaintStatus(id, status) {
       const complaint = data.complaints.find(item => item.id === id);
       if (!complaint || !["Pending", "Resolved"].includes(status)) return;
       try {
-        await firestore.collection("complaints").doc(id).update({ status });
         complaint.status = status;
         saveLocalData();
         renderApp();
@@ -1069,13 +730,12 @@
       }
     }
 
-    async function toggleResidentRent(email) {
+    function toggleResidentRent(email) {
       const resident = data.residents.find(member => member.email === email);
       if (!resident) return;
       const rentPaid = !data.rentPaidBy[email];
       try {
         const updatedResident = { ...resident, rentPaid };
-        await saveResidentCloud(updatedResident);
         Object.assign(resident, updatedResident);
         data.rentPaidBy[email] = rentPaid;
         saveLocalData();
@@ -1093,15 +753,14 @@
     }
 
     document.querySelectorAll(".login-tab").forEach(tab => tab.addEventListener("click", () => setLoginRole(tab.dataset.role)));
-    document.getElementById("login-form").addEventListener("submit", async event => {
+    document.getElementById("login-form").addEventListener("submit", event => {
       event.preventDefault();
       const email = document.getElementById("login-email").value.trim().toLowerCase();
-      const password = document.getElementById("login-password").value;
       const loginError = document.getElementById("login-error");
       try {
-        await enterPortal(email, selectedLoginRole, password);
+        enterPortal(email, selectedLoginRole);
       } catch (error) {
-        loginError.textContent = authErrorMessage(error);
+        loginError.textContent = error.message || "Could not sign in to the demo portal.";
         loginError.classList.remove("hidden");
       }
     });
