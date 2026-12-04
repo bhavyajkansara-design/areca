@@ -538,10 +538,10 @@
     const adminAccount = { email: "admin@areca.in", name: "Areca Admin", room: "Property manager" };
     const initialData = {
       residents: [
-        { name: "Max", email: "aditi@areca.in", room: "B-204", rent: 8500, rentPaid: false },
-        { name: "Priya Patel", email: "priya@areca.in", room: "B-204", rent: 8500, rentPaid: false },
-        { name: "Rohan Mehta", email: "rohan@areca.in", room: "B-204", rent: 8500, rentPaid: false },
-        { name: "Neha Singh", email: "neha@areca.in", room: "B-204", rent: 8500, rentPaid: false }
+        { name: "Max", email: "aditi@areca.in", room: "B-204", rent: 17500, rentPaid: false },
+        { name: "Priya Patel", email: "priya@areca.in", room: "B-204", rent: 17500, rentPaid: false },
+        { name: "Rohan Mehta", email: "rohan@areca.in", room: "B-204", rent: 17500, rentPaid: false },
+        { name: "Neha Singh", email: "neha@areca.in", room: "B-204", rent: 17500, rentPaid: false }
       ],
       complaints: [
         { id: "HH-0248", residentEmail: "aditi@areca.in", category: "Electrical", description: "Ceiling light flickers occasionally in the evening.", date: "15 Nov 2026", status: "Pending" },
@@ -553,10 +553,17 @@
         { id: "notice-3", tag: "Community", title: "Join us for chai & board games", body: "Drop by the common room this Friday from 6:30 PM for chai, snacks and board games. Everyone is welcome.", date: "12 Nov 2026", author: "Your Areca team" }
       ],
       rentPaidBy: { "aditi@areca.in": false, "priya@areca.in": false, "rohan@areca.in": false, "neha@areca.in": false },
-      electricityByRoom: { "B-204": { previousReading: 0, currentReading: 0, ratePerUnit: 0, sharing: 4 } },
+      paymentPlanByEmail: {},
+      electricityByRoom: { "B-204": { bill: 0, sharing: 4 } },
+      electricityPaidByEmail: {},
       meal: { breakfast: "Vegetable poha, fresh fruit & masala chai", lunch: "Dal tadka, steamed rice & salad", snacks: "Vegetable pakora & ginger tea", dinner: "Paneer butter masala & jeera rice" }
     };
     const storageKey = "areca-vatica-portal-v1";
+    const paymentPlans = {
+      monthly: { label: "Monthly", amount: 17500 },
+      halfYearly: { label: "6 month", amount: 105000 },
+      yearly: { label: "1 year", amount: 210000 }
+    };
     let toastTimer;
     let data = loadLocalData();
     let currentRole = "student";
@@ -564,6 +571,7 @@
     let currentResident = null;
     let selectedLoginRole = "student";
     let editingMemberEmail = null;
+    let adminPaymentPlanFilter = "all";
 
     function showSaveError(error) {
       console.error("Could not save Areca portal data:", error);
@@ -576,7 +584,8 @@
 
     function electricityForRoom(room) {
       const settings = data.electricityByRoom?.[room] || { bill: 0, sharing: 1 };
-      const sharing = Number(settings.sharing);
+      const savedSharing = Number(settings.sharing);
+      const residentCount = data.residents.filter(resident => resident.room.trim() === String(room).trim()).length;
       const hasMeterReadings = settings.previousReading !== undefined || settings.currentReading !== undefined || settings.ratePerUnit !== undefined;
       const previousReading = Number(settings.previousReading);
       const currentReading = Number(settings.currentReading);
@@ -590,7 +599,7 @@
         bill: hasMeterReadings
           ? (readingsValid ? Math.round(unitsConsumed * ratePerUnit * 100) / 100 : 0)
           : (Number.isFinite(legacyBill) && legacyBill >= 0 ? legacyBill : 0),
-        sharing: Number.isInteger(sharing) && sharing >= 1 && sharing <= 4 ? sharing : 1,
+        sharing: residentCount || (Number.isInteger(savedSharing) && savedSharing >= 1 ? savedSharing : 1),
         hasMeterReadings,
         readingsValid: !hasMeterReadings || readingsValid,
         previousReading: Number.isFinite(previousReading) ? previousReading : "",
@@ -602,6 +611,63 @@
 
     function formatRupees(amount) {
       return Number(amount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function paymentPlanFor(email) {
+      return paymentPlans[data.paymentPlanByEmail?.[email]] || null;
+    }
+
+    function formatPaymentAmount(amount) {
+      return `₹${Number(amount).toLocaleString("en-IN")}`;
+    }
+
+    async function hashResidentPassword(password, saltHex) {
+      if (!window.crypto || !window.crypto.subtle) {
+        throw new Error("Secure password verification is unavailable in this browser.");
+      }
+      if (saltHex && !/^[0-9a-f]{32}$/i.test(saltHex)) {
+        throw new Error("The saved resident password data is invalid. Ask the admin to set a new password.");
+      }
+      const salt = saltHex
+        ? new Uint8Array(saltHex.match(/.{2}/g).map(byte => parseInt(byte, 16)))
+        : window.crypto.getRandomValues(new Uint8Array(16));
+      const key = await window.crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(password),
+        "PBKDF2",
+        false,
+        ["deriveBits"]
+      );
+      const digest = await window.crypto.subtle.deriveBits(
+        { name: "PBKDF2", salt, iterations: 120000, hash: "SHA-256" },
+        key,
+        256
+      );
+      const passwordHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      return {
+        passwordSalt: Array.from(salt, byte => byte.toString(16).padStart(2, "0")).join(""),
+        passwordHash
+      };
+    }
+
+    async function verifyResidentPassword(password, resident) {
+      if (!resident.passwordSalt || !resident.passwordHash) {
+        throw new Error("No password has been set for this account. Ask the admin to set one.");
+      }
+      const credentials = await hashResidentPassword(password, resident.passwordSalt);
+      if (credentials.passwordHash !== resident.passwordHash) {
+        throw new Error("The username or password is incorrect.");
+      }
+    }
+
+    function moveResidentEmailKey(records, previousEmail, email) {
+      if (!previousEmail || previousEmail === email) return records;
+      const updatedRecords = { ...records };
+      if (Object.prototype.hasOwnProperty.call(updatedRecords, previousEmail)) {
+        updatedRecords[email] = updatedRecords[previousEmail];
+        delete updatedRecords[previousEmail];
+      }
+      return updatedRecords;
     }
 
     function showToast(message) {
@@ -622,15 +688,23 @@
         return {
           ...defaults,
           ...parsed,
-          residents: Array.isArray(parsed.residents) ? parsed.residents : defaults.residents,
+          residents: Array.isArray(parsed.residents)
+            ? parsed.residents.map(resident => resident.rent === 8500 ? { ...resident, rent: 17500 } : resident)
+            : defaults.residents,
           complaints: Array.isArray(parsed.complaints) ? parsed.complaints : defaults.complaints,
           notices: Array.isArray(parsed.notices) ? parsed.notices : defaults.notices,
           rentPaidBy: parsed.rentPaidBy && typeof parsed.rentPaidBy === "object" && !Array.isArray(parsed.rentPaidBy)
             ? parsed.rentPaidBy
             : defaults.rentPaidBy,
+          paymentPlanByEmail: parsed.paymentPlanByEmail && typeof parsed.paymentPlanByEmail === "object" && !Array.isArray(parsed.paymentPlanByEmail)
+            ? parsed.paymentPlanByEmail
+            : defaults.paymentPlanByEmail,
           electricityByRoom: parsed.electricityByRoom && typeof parsed.electricityByRoom === "object" && !Array.isArray(parsed.electricityByRoom)
             ? parsed.electricityByRoom
             : defaults.electricityByRoom,
+          electricityPaidByEmail: parsed.electricityPaidByEmail && typeof parsed.electricityPaidByEmail === "object" && !Array.isArray(parsed.electricityPaidByEmail)
+            ? parsed.electricityPaidByEmail
+            : defaults.electricityPaidByEmail,
           meal: parsed.meal && typeof parsed.meal === "object" && !Array.isArray(parsed.meal)
             ? { ...defaults.meal, ...parsed.meal }
             : defaults.meal
@@ -650,7 +724,7 @@
       return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     }
 
-    function enterPortal(email, role) {
+    async function enterPortal(email, password, role) {
       let resident = null;
       if (role === "admin" && email !== adminAccount.email) {
         throw new Error(`Use ${adminAccount.email} for the demo admin account.`);
@@ -660,6 +734,7 @@
       if (role === "student" && !resident) {
         throw new Error("No demo resident profile matches this email. Ask the Areca admin to add your profile.");
       }
+      if (role === "student") await verifyResidentPassword(password, resident);
 
       selectedLoginRole = role;
       currentRole = role;
@@ -701,9 +776,10 @@
       document.getElementById("password-toggle").setAttribute("aria-label", "Show password");
       document.getElementById("password-toggle").setAttribute("aria-pressed", "false");
       document.getElementById("password-toggle").innerHTML = `<i class="fa-regular fa-eye" aria-hidden="true"></i>`;
+      document.getElementById("password-hint").textContent = role === "admin" ? "Demo password" : "Set by admin";
       document.getElementById("demo-credentials").textContent = role === "admin"
         ? `Use ${adminAccount.email} and any non-empty password.`
-        : `For example, use ${data.residents[0]?.email || "a resident email listed in Manage members"} and any non-empty password.`;
+        : "Sign in with your registered username and the password set by your admin.";
       document.getElementById("login-error").classList.add("hidden");
     }
 
@@ -723,7 +799,7 @@
       ["room", "Room details", "fa-door-open"],
       ["food", "Food & dining", "fa-utensils"],
       ["payments", "Payments", "fa-wallet"],
-      ["electricity", "Room utilities", "fa-bolt"],
+      ["electricity", "Electricity Bill", "fa-bolt"],
       ["complaints", "Maintenance & complaints", "fa-screwdriver-wrench"],
       ["notices", "Announcements", "fa-bullhorn"],
       ["notifications", "Notifications", "fa-bell"],
@@ -732,7 +808,7 @@
     const adminNavigation = [
       ["dashboard", "Dashboard", "fa-grid-2"],
       ["members", "Students", "fa-users"],
-      ["electricity", "Rooms & utilities", "fa-door-open"],
+      ["electricity", "Electricity Bill", "fa-bolt"],
       ["complaints", "Complaints", "fa-screwdriver-wrench"],
       ["notices", "Announcements", "fa-bullhorn"],
       ["food", "Meal planner", "fa-utensils"],
@@ -812,6 +888,12 @@
       document.querySelectorAll("[data-go]").forEach(button => button.addEventListener("click", () => goTo(button.dataset.go)));
       document.querySelectorAll("[data-pay]").forEach(button => button.addEventListener("click", showPaymentDemo));
       document.querySelectorAll("[data-rent-email]").forEach(button => button.addEventListener("click", () => toggleResidentRent(button.dataset.rentEmail)));
+      document.querySelectorAll("[data-electricity-email]").forEach(button => button.addEventListener("click", () => toggleElectricityPayment(button.dataset.electricityEmail)));
+      document.querySelectorAll("[data-clear-electricity-bills]").forEach(button => button.addEventListener("click", clearAllElectricityBills));
+      document.querySelectorAll("[data-payment-plan-filter]").forEach(select => select.addEventListener("change", () => {
+        adminPaymentPlanFilter = select.value;
+        renderApp();
+      }));
       document.querySelectorAll("[data-status-id]").forEach(select => select.addEventListener("change", () => updateComplaintStatus(select.dataset.statusId, select.value)));
       document.querySelectorAll("[data-resolve-id]").forEach(button => button.addEventListener("click", () => updateComplaintStatus(button.dataset.resolveId, "Resolved")));
       document.querySelectorAll("[data-settings-logout]").forEach(button => button.addEventListener("click", logOut));
@@ -836,24 +918,27 @@
       const pending = data.complaints.filter(item => item.status === "Pending").length;
       const recentRequests = data.complaints.slice(0, 4);
       const occupiedRooms = Array.from(new Set(data.residents.map(resident => resident.room.trim()).filter(Boolean)));
-      const rentReceived = data.residents.reduce((sum, resident) => sum + (data.rentPaidBy[resident.email] ? Number(resident.rent || 0) : 0), 0);
+      const rentReceived = data.residents.reduce((sum, resident) => {
+        const plan = paymentPlanFor(resident.email);
+        return sum + (plan && data.rentPaidBy[resident.email] ? Number(resident.rent || 0) : 0);
+      }, 0);
       const today = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date());
       const stats = [
         ["Total students", data.residents.length, "fa-users", "Manage resident profiles"],
         ["Occupied rooms", occupiedRooms.length, "fa-door-open", "Unique rooms in use"],
         ["Pending requests", pending, "fa-screwdriver-wrench", "Awaiting a response"],
-        ["Rent received", `₹${rentReceived.toLocaleString("en-IN")}`, "fa-wallet", "Marked paid this month"]
+        ["Payments confirmed", formatPaymentAmount(rentReceived), "fa-wallet", "For selected payment plans"]
       ];
       const actions = [
         ["Manage students", "members", "fa-user-group"],
-        ["Room utilities", "electricity", "fa-bolt"],
+        ["Electricity Bill", "electricity", "fa-bolt"],
         ["View payments", "payments", "fa-credit-card"],
         ["Send announcement", "notices", "fa-bullhorn"]
       ];
       return `<div class="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p class="mb-2 inline-flex items-center gap-2 rounded-full bg-forest-50 px-3 py-1 text-xs font-bold text-forest-700"><span class="h-1.5 w-1.5 rounded-full bg-forest-500"></span> PROPERTY OVERVIEW</p><h1 class="display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Admin Dashboard</h1><p class="mt-2 text-sm text-slate-500">Overview of your residence management system.</p></div><span class="inline-flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 shadow-sm sm:self-auto"><i class="fa-regular fa-calendar text-forest-600" aria-hidden="true"></i>${today}</span></div>
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">${stats.map(([label,value,icon,caption]) => `<article class="stat-card rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft"><div class="flex items-start justify-between gap-3"><div><p class="text-sm font-semibold text-slate-500">${label}</p><p class="mt-3 text-2xl font-bold text-slate-900">${value}</p><p class="mt-1 text-xs text-slate-400">${caption}</p></div><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-forest-50 text-forest-600"><i class="fa-solid ${icon}" aria-hidden="true"></i></span></div></article>`).join("")}</div>
         <div class="mt-6 grid min-w-0 gap-5 xl:grid-cols-[.85fr_1.2fr_1fr]">
-          <article class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="mb-5"><h2 class="display text-base font-bold text-slate-900">Occupancy overview</h2><p class="mt-1 text-xs text-slate-400">Room usage from current resident profiles</p></div><div class="flex items-center gap-4"><div class="occupancy-ring" role="img" aria-label="${occupiedRooms.length} occupied rooms; total room capacity has not been configured"><div><strong>${occupiedRooms.length}</strong><span>in use</span></div></div><div><p class="text-sm font-semibold text-slate-800">${occupiedRooms.length} occupied ${occupiedRooms.length === 1 ? "room" : "rooms"}</p><p class="mt-1 text-xs leading-5 text-slate-400">Total capacity is not configured, so an occupancy rate cannot be calculated.</p></div></div><div class="mt-5 space-y-2">${occupiedRooms.length ? occupiedRooms.map(room => `<div class="flex items-center justify-between rounded-xl bg-sand px-3 py-2.5 text-xs"><span class="font-semibold text-slate-700">Room ${escapeHtml(room)}</span><span class="inline-flex items-center gap-1.5 text-emerald-600"><i class="fa-solid fa-circle-check text-[9px]" aria-hidden="true"></i>${data.residents.filter(resident => resident.room.trim() === room).length} residents</span></div>`).join("") : `<p class="text-xs text-slate-400">No rooms are associated with resident profiles yet.</p>`}</div><button data-go="electricity" class="mt-4 text-xs font-bold text-forest-700">Room utilities <i class="fa-solid fa-arrow-right ml-1" aria-hidden="true"></i></button></article>
+          <article class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="mb-5"><h2 class="display text-base font-bold text-slate-900">Occupancy overview</h2><p class="mt-1 text-xs text-slate-400">Room usage from current resident profiles</p></div><div class="flex items-center gap-4"><div class="occupancy-ring" role="img" aria-label="${occupiedRooms.length} occupied rooms; total room capacity has not been configured"><div><strong>${occupiedRooms.length}</strong><span>in use</span></div></div><div><p class="text-sm font-semibold text-slate-800">${occupiedRooms.length} occupied ${occupiedRooms.length === 1 ? "room" : "rooms"}</p><p class="mt-1 text-xs leading-5 text-slate-400">Total capacity is not configured, so an occupancy rate cannot be calculated.</p></div></div><div class="mt-5 space-y-2">${occupiedRooms.length ? occupiedRooms.map(room => `<div class="flex items-center justify-between rounded-xl bg-sand px-3 py-2.5 text-xs"><span class="font-semibold text-slate-700">Room ${escapeHtml(room)}</span><span class="inline-flex items-center gap-1.5 text-emerald-600"><i class="fa-solid fa-circle-check text-[9px]" aria-hidden="true"></i>${data.residents.filter(resident => resident.room.trim() === room).length} residents</span></div>`).join("") : `<p class="text-xs text-slate-400">No rooms are associated with resident profiles yet.</p>`}</div><button data-go="electricity" class="mt-4 text-xs font-bold text-forest-700">Electricity Bill <i class="fa-solid fa-arrow-right ml-1" aria-hidden="true"></i></button></article>
           <article class="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="mb-5 flex items-center justify-between"><div><h2 class="display text-base font-bold text-slate-900">Recent requests</h2><p class="mt-1 text-xs text-slate-400">Maintenance and complaints</p></div><button data-go="complaints" class="text-xs font-bold text-forest-700">View all <i class="fa-solid fa-arrow-right ml-1" aria-hidden="true"></i></button></div><div class="space-y-3">${recentRequests.length ? recentRequests.map(item => { const resident = data.residents.find(member => member.email === item.residentEmail); return `<div class="flex items-start justify-between gap-3 rounded-xl bg-sand p-3"><div class="min-w-0"><p class="truncate text-sm font-semibold text-slate-800">${escapeHtml(item.category)} · ${escapeHtml(item.id)}</p><p class="mt-1 truncate text-xs text-slate-500">${escapeHtml(resident?.name || "Former resident")} · ${escapeHtml(resident?.room || "Room unavailable")}</p><p class="mt-1 text-[10px] text-slate-400">${escapeHtml(item.date)}</p></div><select data-status-id="${escapeHtml(item.id)}" aria-label="Status for complaint ${escapeHtml(item.id)}" class="shrink-0 rounded-full border-0 ${item.status === "Pending" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"} px-2.5 py-1 text-[10px] font-bold outline-none"><option ${item.status === "Pending" ? "selected" : ""}>Pending</option><option ${item.status === "Resolved" ? "selected" : ""}>Resolved</option></select></div>`; }).join("") : `<p class="py-8 text-center text-sm text-slate-400">No resident requests yet.</p>`}</div></article>
           <article class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="mb-4"><h2 class="display text-base font-bold text-slate-900">Quick actions</h2><p class="mt-1 text-xs text-slate-400">Manage your residence</p></div><div class="grid grid-cols-2 gap-3">${actions.map(([label,section,icon]) => `<button data-go="${section}" class="quick-action rounded-xl border border-slate-200 bg-sand p-3 text-left transition hover:border-forest-500"><span class="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-forest-50 text-forest-600"><i class="fa-solid ${icon}" aria-hidden="true"></i></span><span class="text-xs font-semibold text-slate-700">${label}</span></button>`).join("")}</div></article>
         </div>`;
@@ -876,34 +961,48 @@
       const editing = editingMemberEmail ? data.residents.find(resident => resident.email === editingMemberEmail) : null;
       if (editingMemberEmail && !editing) editingMemberEmail = null;
       const formResident = editing || null;
-      const members = data.residents.map(resident => `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)}</p></td><td class="px-5 py-4 text-slate-600">${escapeHtml(resident.room)}</td><td class="px-5 py-4 text-slate-600">₹${Number(resident.rent || 0).toLocaleString("en-IN")}</td><td class="px-5 py-4"><span class="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest-700">Active</span></td><td class="px-5 py-4 text-right"><div class="flex justify-end gap-2"><button type="button" data-edit-member="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:border-forest-200 hover:bg-forest-50 hover:text-forest-800"><i class="fa-solid fa-pen mr-1" aria-hidden="true"></i>Edit</button><button type="button" data-delete-member="${escapeHtml(resident.email)}" aria-label="Remove ${escapeHtml(resident.name)}" class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"><i class="fa-regular fa-trash-can mr-1" aria-hidden="true"></i>Remove</button></div></td></tr>`).join("");
+      const selectedPlanKey = formResident ? data.paymentPlanByEmail[formResident.email] || "" : "";
+      const formPlan = paymentPlans[selectedPlanKey] || null;
+      const members = data.residents.map(resident => {
+        const plan = paymentPlanFor(resident.email);
+        return `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)}</p></td><td class="px-5 py-4 text-slate-600">${escapeHtml(resident.room)}</td><td class="px-5 py-4 text-slate-600">${formatPaymentAmount(Number(resident.rent || 0))}</td><td class="px-5 py-4 text-slate-600">${plan ? plan.label : "Not selected"}</td><td class="px-5 py-4"><span class="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-bold text-forest-700">Active</span></td><td class="px-5 py-4 text-right"><div class="flex justify-end gap-2"><button type="button" data-edit-member="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:border-forest-200 hover:bg-forest-50 hover:text-forest-800"><i class="fa-solid fa-pen mr-1" aria-hidden="true"></i>Edit</button><button type="button" data-delete-member="${escapeHtml(resident.email)}" aria-label="Remove ${escapeHtml(resident.name)}" class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"><i class="fa-regular fa-trash-can mr-1" aria-hidden="true"></i>Remove</button></div></td></tr>`;
+      }).join("");
       return `${sectionHeading("Your Areca community", "Manage members", "Resident profiles are saved in this browser only.")}<div class="grid items-start gap-5 xl:grid-cols-[.8fr_1.2fr]">
         <form id="member-form" class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6">
           <div class="mb-5 flex h-11 w-11 items-center justify-center rounded-xl ${formResident ? "bg-amber-50 text-amber-700" : "bg-forest-50 text-forest-700"}"><i class="fa-solid ${formResident ? "fa-user-pen" : "fa-user-plus"}" aria-hidden="true"></i></div>
           <h2 class="display text-base font-extrabold text-slate-900">${formResident ? "Edit resident" : "Add a resident"}</h2>
-          <p class="mt-1 text-xs leading-5 text-slate-400">${formResident ? "Update this member’s profile details. Email addresses cannot be changed." : "Add a demo resident profile. The resident email is used as the demo username."}</p>
+          <p class="mt-1 text-xs leading-5 text-slate-400">${formResident ? formResident.passwordHash ? "Update this member’s profile and login details. Leave the password blank to keep the current one." : "Update this member’s profile and set a password so they can sign in." : "Add a resident profile and set the username and password they’ll use to sign in."}</p>
           <label class="mb-2 mt-5 block text-xs font-bold text-slate-600" for="member-name">Full name</label>
           <input id="member-name" name="name" required maxlength="80" autocomplete="name" value="${formResident ? escapeHtml(formResident.name) : ""}" placeholder="e.g. Priya Patel" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
           <label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-email">Username / email address</label>
-          <input id="member-email" name="email" type="email" required maxlength="120" autocomplete="email" value="${formResident ? escapeHtml(formResident.email) : ""}" ${formResident ? "readonly" : ""} placeholder="member@example.com" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
+          <input id="member-email" name="email" type="email" required maxlength="120" autocomplete="email" value="${formResident ? escapeHtml(formResident.email) : ""}" placeholder="member@example.com" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
           <label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-room">Room number</label>
           <input id="member-room" name="room" required maxlength="30" value="${formResident ? escapeHtml(formResident.room) : ""}" placeholder="e.g. C-105" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
-          <label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-rent">Monthly rent (₹)</label>
-          <input id="member-rent" name="rent" type="number" min="0" step="1" required value="${formResident ? Number(formResident.rent || 0) : 8500}" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
+          <label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-rent">Rent (₹)</label>
+          <input id="member-rent" name="rent" type="number" min="0" step="1" required value="${formResident ? Number(formResident.rent || 0) : formPlan ? formPlan.amount : paymentPlans.monthly.amount}" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
+          <label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-payment-plan">Time period</label>
+          <select id="member-payment-plan" name="paymentPlan" required class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm outline-none focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
+            <option value="" disabled ${selectedPlanKey ? "" : "selected"}>Choose a time period</option>
+            ${Object.entries(paymentPlans).map(([key, plan]) => `<option value="${key}" ${selectedPlanKey === key ? "selected" : ""}>${plan.label}</option>`).join("")}
+          </select>
+          <label class="mb-2 mt-4 block text-xs font-bold text-slate-600" for="member-password">Resident password</label>
+          <input id="member-password" name="password" type="password" autocomplete="new-password" ${formResident?.passwordHash ? "" : "required"} placeholder="${formResident?.passwordHash ? "Leave blank to keep current password" : "Set a password"}" class="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-forest-500 focus:ring-4 focus:ring-forest-50">
+          <p class="mt-2 text-[10px] leading-4 text-slate-400">Passwords are stored as salted hashes in this browser.</p>
           <button type="submit" class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl ${formResident ? "bg-amber-600 hover:bg-amber-700" : "bg-forest-800 hover:bg-forest-700"} px-4 py-3 text-sm font-bold text-white transition"><i class="fa-solid ${formResident ? "fa-floppy-disk" : "fa-user-plus"}" aria-hidden="true"></i>${formResident ? "Save member changes" : "Add resident"}</button>
           <p id="member-error" class="mt-3 hidden rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700" role="alert"></p>
           ${formResident ? `<button type="button" id="cancel-member-edit" class="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50">Cancel edit</button>` : ""}
         </form>
         <section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft">
           <div class="flex items-center justify-between border-b border-slate-100 px-5 py-5"><div><h2 class="display font-extrabold text-slate-900">Resident profiles</h2><p class="mt-1 text-xs text-slate-400">Profiles saved in this browser.</p></div><span class="rounded-full bg-forest-50 px-3 py-1 text-xs font-bold text-forest-700">${data.residents.length} ${data.residents.length === 1 ? "member" : "members"}</span></div>
-          <div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Member</th><th class="px-5 py-3">Room</th><th class="px-5 py-3">Monthly rent</th><th class="px-5 py-3">Profile</th><th class="px-5 py-3 text-right">Action</th></tr></thead><tbody>${members}</tbody></table></div>
+          <div class="overflow-x-auto"><table class="w-full min-w-[780px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Member</th><th class="px-5 py-3">Room</th><th class="px-5 py-3">Rent</th><th class="px-5 py-3">Time period</th><th class="px-5 py-3">Profile</th><th class="px-5 py-3 text-right">Action</th></tr></thead><tbody>${members}</tbody></table></div>
         </section>
       </div>`;
     }
 
     function renderStudentDashboard() {
       const pending = data.complaints.filter(item => item.status === "Pending" && item.residentEmail === currentResident.email).length;
-      const rentPaid = Boolean(data.rentPaidBy[currentResident.email]);
+      const paymentPlan = paymentPlanFor(currentResident.email);
+      const rentPaid = Boolean(paymentPlan && data.rentPaidBy[currentResident.email]);
       const greeting = new Date().getHours() < 12 ? "Good Morning" : new Date().getHours() < 18 ? "Good Afternoon" : "Good Evening";
       const today = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date());
       const stats = [
@@ -926,9 +1025,11 @@
         data.notices.length
           ? ["fa-bullhorn", "text-forest-600", "New announcement posted", `${data.notices[0].title} · ${data.notices[0].date}`]
           : ["fa-bullhorn", "text-slate-400", "No new announcements", "Residence updates will appear here."],
-        rentPaid
-          ? ["fa-wallet", "text-emerald-600", "Payment received", "Your rent is marked paid for this month."]
-          : ["fa-wallet", "text-amber-600", "Rent payment pending", "Your current rent balance is shown in Payments."]
+        !paymentPlan
+          ? ["fa-wallet", "text-amber-600", "Plan not assigned", "Your admin will assign your payment plan."]
+          : rentPaid
+            ? ["fa-wallet", "text-emerald-600", "Payment received", `Your ${paymentPlan.label} plan is marked paid.`]
+            : ["fa-wallet", "text-amber-600", "Payment pending", `Your ${paymentPlan.label} plan awaits admin confirmation.`]
       ];
       return `<div class="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div class="flex items-center gap-4"><span class="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-forest-100 text-lg font-bold text-forest-800">${escapeHtml(currentResident.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase())}</span><div><p class="mb-1 text-xs font-semibold uppercase tracking-[.12em] text-forest-600">Resident overview</p><h1 class="display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">${greeting}, ${escapeHtml(currentResident.name)}!</h1><p class="mt-1 text-sm text-slate-500">Here's what's happening in your residence today.</p></div></div><span class="inline-flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 shadow-sm sm:self-auto"><i class="fa-regular fa-calendar text-forest-600" aria-hidden="true"></i>${today}</span></div>
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">${stats.map(([label,value,caption,icon,tone]) => `<article class="stat-card rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft"><div class="flex items-start justify-between gap-3"><div><p class="text-sm font-semibold text-slate-500">${label}</p><p class="mt-3 text-2xl font-bold text-slate-900">${value}</p><p class="mt-1 text-xs text-slate-400">${caption}</p></div><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${tone}"><i class="fa-solid ${icon}" aria-hidden="true"></i></span></div></article>`).join("")}</div>
@@ -940,13 +1041,64 @@
     }
 
     function renderResidentProfile() {
-      return `${sectionHeading("Your account", "My profile", "Your resident profile and account details.")}<div class="grid max-w-4xl gap-5 md:grid-cols-[.8fr_1.2fr]"><article class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft"><span class="flex h-16 w-16 items-center justify-center rounded-full bg-forest-100 text-xl font-bold text-forest-800">${escapeHtml(currentResident.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase())}</span><h2 class="display mt-5 text-lg font-bold text-slate-900">${escapeHtml(currentResident.name)}</h2><p class="mt-1 text-sm text-slate-500">${escapeHtml(currentResident.email)}</p><span class="mt-5 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-600"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Active resident profile</span></article><article class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft"><h2 class="display text-base font-bold text-slate-900">Resident details</h2><dl class="mt-5 divide-y divide-slate-100"><div class="flex justify-between gap-4 py-4 text-sm"><dt class="text-slate-400">Room</dt><dd class="font-semibold text-slate-700">${escapeHtml(currentResident.room)}</dd></div><div class="flex justify-between gap-4 py-4 text-sm"><dt class="text-slate-400">Monthly rent</dt><dd class="font-semibold text-slate-700">₹${Number(currentResident.rent).toLocaleString("en-IN")}</dd></div><div class="flex justify-between gap-4 py-4 text-sm"><dt class="text-slate-400">Rent status</dt><dd class="font-semibold ${data.rentPaidBy[currentResident.email] ? "text-emerald-600" : "text-amber-600"}">${data.rentPaidBy[currentResident.email] ? "Paid" : "Due"}</dd></div></dl><button data-go="payments" class="mt-3 rounded-xl bg-forest-800 px-4 py-2.5 text-sm font-semibold text-white">View payments</button></article></div>`;
+      const plan = paymentPlanFor(currentResident.email);
+      const paid = Boolean(plan && data.rentPaidBy[currentResident.email]);
+      return `${sectionHeading("Your account", "My profile", "Your resident profile and account details.")}
+        <div class="grid max-w-4xl gap-5 md:grid-cols-[.8fr_1.2fr]">
+          <article class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft">
+            <span class="flex h-16 w-16 items-center justify-center rounded-full bg-forest-100 text-xl font-bold text-forest-800">${escapeHtml(currentResident.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase())}</span>
+            <h2 class="display mt-5 text-lg font-bold text-slate-900">${escapeHtml(currentResident.name)}</h2>
+            <p class="mt-1 text-sm text-slate-500">${escapeHtml(currentResident.email)}</p>
+            <span class="mt-5 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-600"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Active resident profile</span>
+          </article>
+          <article class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft">
+            <h2 class="display text-base font-bold text-slate-900">Resident details</h2>
+            <dl class="mt-5 divide-y divide-slate-100">
+              <div class="flex justify-between gap-4 py-4 text-sm"><dt class="text-slate-400">Room</dt><dd class="font-semibold text-slate-700">${escapeHtml(currentResident.room)}</dd></div>
+              <div class="flex justify-between gap-4 py-4 text-sm"><dt class="text-slate-400">Payment plan</dt><dd class="font-semibold text-slate-700">${plan ? plan.label : "Not selected"}</dd></div>
+              <div class="flex justify-between gap-4 py-4 text-sm"><dt class="text-slate-400">Rent amount</dt><dd class="font-semibold text-slate-700">${plan ? formatPaymentAmount(Number(currentResident.rent || 0)) : "—"}</dd></div>
+              <div class="flex justify-between gap-4 py-4 text-sm"><dt class="text-slate-400">Payment status</dt><dd class="font-semibold ${!plan ? "text-slate-500" : paid ? "text-emerald-600" : "text-amber-600"}">${!plan ? "Plan not selected" : paid ? "Paid" : "Due"}</dd></div>
+            </dl>
+            <button data-go="payments" class="mt-3 rounded-xl bg-forest-800 px-4 py-2.5 text-sm font-semibold text-white">View payments</button>
+          </article>
+        </div>`;
     }
 
     function renderRoomDetails() {
       const roommates = data.residents.filter(resident => resident.room.trim() === currentResident.room.trim());
       const electricity = electricityForRoom(currentResident.room);
-      return `${sectionHeading("Your residence", "Room details", "Your room assignment and the residents sharing this space.")}<div class="grid max-w-5xl gap-5 lg:grid-cols-[1fr_1fr]"><article class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft"><div class="flex items-center justify-between"><div><p class="text-xs font-semibold uppercase tracking-wider text-forest-600">Assigned room</p><h2 class="display mt-2 text-3xl font-bold text-slate-900">${escapeHtml(currentResident.room)}</h2></div><span class="flex h-12 w-12 items-center justify-center rounded-xl bg-forest-50 text-forest-600"><i class="fa-solid fa-door-open" aria-hidden="true"></i></span></div><p class="mt-4 text-sm text-slate-500">Resident accommodation details currently available in your profile.</p><div class="mt-5 border-t border-slate-100 pt-4"><p class="text-xs font-semibold text-slate-500">Residents assigned to this room</p><div class="mt-3 space-y-2">${roommates.map(roommate => `<div class="flex items-center gap-3 rounded-xl bg-sand px-3 py-2.5"><span class="flex h-8 w-8 items-center justify-center rounded-full bg-forest-100 text-xs font-bold text-forest-800">${escapeHtml(roommate.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase())}</span><div><p class="text-sm font-semibold text-slate-700">${escapeHtml(roommate.name)}</p><p class="text-xs text-slate-400">${escapeHtml(roommate.email)}</p></div></div>`).join("")}</div></div></article><article class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft"><h2 class="display text-base font-bold text-slate-900">Room utilities</h2><p class="mt-1 text-xs text-slate-400">Current electricity calculation</p><div class="mt-5 rounded-xl bg-sand p-4"><p class="text-xs text-slate-500">Your electricity share</p><p class="mt-2 text-2xl font-bold text-slate-900">₹${formatRupees(electricity.bill / electricity.sharing)}</p><p class="mt-1 text-xs text-slate-400">Room total ₹${formatRupees(electricity.bill)} · ${electricity.sharing} sharing</p></div><button data-go="electricity" class="mt-5 rounded-xl bg-forest-800 px-4 py-2.5 text-sm font-semibold text-white">View electricity details</button></article></div>`;
+      return `${sectionHeading("Your residence", "Room details", "Your room assignment and the residents sharing this space.")}
+        <div class="grid max-w-5xl gap-5 lg:grid-cols-[1fr_1fr]">
+          <article class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="text-xs font-semibold uppercase tracking-wider text-forest-600">Assigned room</p>
+                <h2 class="display mt-2 text-3xl font-bold text-slate-900">${escapeHtml(currentResident.room)}</h2>
+              </div>
+              <span class="flex h-12 w-12 items-center justify-center rounded-xl bg-forest-50 text-forest-600"><i class="fa-solid fa-door-open" aria-hidden="true"></i></span>
+            </div>
+            <p class="mt-4 text-sm text-slate-500">Resident accommodation details currently available in your profile.</p>
+            <div class="mt-5 border-t border-slate-100 pt-4">
+              <p class="text-xs font-semibold text-slate-500">Residents assigned to this room</p>
+              <div class="mt-3 space-y-2">${roommates.map(roommate => `
+                <div class="flex items-center gap-3 rounded-xl bg-sand px-3 py-2.5">
+                  <span class="flex h-8 w-8 items-center justify-center rounded-full bg-forest-100 text-xs font-bold text-forest-800">${escapeHtml(roommate.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase())}</span>
+                  <div><p class="text-sm font-semibold text-slate-700">${escapeHtml(roommate.name)}</p></div>
+                </div>`).join("")}
+              </div>
+            </div>
+          </article>
+          <article class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft">
+            <h2 class="display text-base font-bold text-slate-900">Electricity Bill</h2>
+            <p class="mt-1 text-xs text-slate-400">Current electricity calculation</p>
+            <div class="mt-5 rounded-xl bg-sand p-4">
+              <p class="text-xs text-slate-500">Your electricity share</p>
+              <p class="mt-2 text-2xl font-bold text-slate-900">₹${formatRupees(electricity.bill / electricity.sharing)}</p>
+              <p class="mt-1 text-xs text-slate-400">Room total ₹${formatRupees(electricity.bill)} · ${electricity.sharing} sharing</p>
+            </div>
+            <button data-go="electricity" class="mt-5 rounded-xl bg-forest-800 px-4 py-2.5 text-sm font-semibold text-white">View electricity details</button>
+          </article>
+        </div>`;
     }
 
     function renderNotifications(isAdmin) {
@@ -988,40 +1140,99 @@
       const rooms = Array.from(new Set(data.residents.map(resident => resident.room.trim()).filter(Boolean)));
       return rooms.length ? rooms.map(room => {
         const settings = electricityForRoom(room);
-        const summary = !settings.hasMeterReadings
-          ? `Previous bill ₹${formatRupees(settings.bill)} · enter meter readings to calculate automatically.`
-          : settings.readingsValid
-            ? `${settings.unitsConsumed.toLocaleString("en-IN")} units · ₹${formatRupees(settings.bill)} total · ₹${formatRupees(settings.bill / settings.sharing)} per person`
-            : "Current reading must be at least the previous reading.";
-        return `<form data-electricity-room="${escapeHtml(room)}" class="grid items-end gap-3 border-t border-slate-100 p-4 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_1fr_1fr_auto]"><div><p class="text-sm font-bold text-slate-800">Room ${escapeHtml(room)}</p><p class="mt-1 text-xs text-slate-400">${summary}</p></div><label class="text-xs font-bold text-slate-600">Previous reading (kWh)<input name="previousReading" type="number" min="0" step="0.01" required value="${settings.hasMeterReadings ? settings.previousReading : ""}" class="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-forest-500"></label><label class="text-xs font-bold text-slate-600">Current reading (kWh)<input name="currentReading" type="number" min="0" step="0.01" required value="${settings.hasMeterReadings ? settings.currentReading : ""}" class="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-forest-500"></label><label class="text-xs font-bold text-slate-600">Rate per unit (₹)<input name="ratePerUnit" type="number" min="0" step="0.01" required value="${settings.hasMeterReadings ? settings.ratePerUnit : ""}" class="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-forest-500"></label><label class="text-xs font-bold text-slate-600">Sharing<select name="sharing" class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal outline-none focus:border-forest-500">${[1,2,3,4].map(count => `<option value="${count}" ${settings.sharing === count ? "selected" : ""}>${count} sharing</option>`).join("")}</select></label><button class="rounded-xl bg-forest-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-forest-700">Calculate & save</button></form>`;
+        const summary = settings.bill > 0
+          ? `${settings.sharing} ${settings.sharing === 1 ? "resident" : "residents"} · ₹${formatRupees(settings.bill)} total · ₹${formatRupees(settings.bill / settings.sharing)} per person`
+          : `${settings.sharing} ${settings.sharing === 1 ? "resident" : "residents"} · Enter the room bill to calculate each share.`;
+        const billValue = settings.hasMeterReadings || settings.bill > 0 ? settings.bill : "";
+        return `<form data-electricity-room="${escapeHtml(room)}" class="grid items-end gap-3 border-t border-slate-100 p-4 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_auto]"><div><p class="text-sm font-bold text-slate-800">Room ${escapeHtml(room)}</p><p class="mt-1 text-xs text-slate-400">${summary}</p></div><label class="text-xs font-bold text-slate-600">Room bill amount (₹)<input name="bill" type="number" min="0" step="0.01" required value="${billValue}" class="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-forest-500"></label><button class="rounded-xl bg-forest-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-forest-700">Save bill</button></form>`;
       }).join("") : `<p class="p-5 text-sm text-slate-400">Add a resident and room to configure electricity contributions.</p>`;
     }
 
     function renderElectricity(isAdmin) {
       if (isAdmin) {
-        return `${sectionHeading("Room utilities", "Electricity bill", "Enter each room’s previous and current meter reading plus the rate per unit. The app calculates the bill and splits it by sharing.")}<section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft">${renderElectricityRoomForms()}</section>`;
+        const paymentRows = data.residents.map(resident => {
+          const electricity = electricityForRoom(resident.room);
+          const isPaid = Boolean(data.electricityPaidByEmail[resident.email]);
+          const status = electricity.bill <= 0 ? "Not billed" : isPaid ? "Paid" : "Due";
+          const statusStyle = electricity.bill <= 0
+            ? "bg-slate-100 text-slate-500"
+            : isPaid ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700";
+          const action = electricity.bill > 0
+            ? `<button type="button" data-electricity-email="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Mark ${isPaid ? "due" : "paid"}</button>`
+            : `<span class="text-xs text-slate-400">Awaiting bill</span>`;
+          return `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)}</p></td><td class="px-5 py-4 text-slate-600">${escapeHtml(resident.room)}</td><td class="px-5 py-4 text-slate-600">${electricity.bill > 0 ? `₹${formatRupees(electricity.bill / electricity.sharing)}` : "—"}</td><td class="px-5 py-4"><span class="rounded-full ${statusStyle} px-2.5 py-1 text-xs font-bold">${status}</span></td><td class="px-5 py-4">${action}</td></tr>`;
+        }).join("");
+        return `${sectionHeading("Electricity Bill", "Electricity Bill", "Enter each room’s total bill, review every resident’s share, and track payment status.")}<section class="mb-5 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center"><div><h2 class="display font-extrabold text-slate-900">Room bills</h2><p class="mt-1 text-xs text-slate-400">Each bill is divided equally among residents assigned to that room.</p></div><button type="button" data-clear-electricity-bills class="rounded-xl border border-rose-200 px-4 py-2.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50">Clear all amount</button></div>${renderElectricityRoomForms()}</section><section class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="border-b border-slate-100 px-5 py-5"><h2 class="display font-extrabold text-slate-900">Resident electricity payments</h2><p class="mt-1 text-xs text-slate-400">Mark each resident’s electricity share paid after receiving it.</p></div><div class="overflow-x-auto"><table class="w-full min-w-[680px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Resident</th><th class="px-5 py-3">Room</th><th class="px-5 py-3">Share</th><th class="px-5 py-3">Payment status</th><th class="px-5 py-3">Update</th></tr></thead><tbody>${paymentRows || `<tr><td colspan="5" class="px-5 py-8 text-center text-sm text-slate-400">Add residents to track electricity payments.</td></tr>`}</tbody></table></div></section>`;
       }
 
       const resident = currentResident;
       const electricity = electricityForRoom(resident.room);
-      return `${sectionHeading("Your account", "Electricity bill", "See your share of the monthly electricity bill for your room.")}<article class="max-w-3xl rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><p class="text-sm font-semibold text-slate-500">November 2026 · Electricity for room ${escapeHtml(resident.room)}</p><p class="mt-2 text-3xl font-extrabold text-slate-900">₹${formatRupees(electricity.bill / electricity.sharing)} <span class="text-sm font-semibold text-slate-400">your contribution</span></p><p class="mt-2 text-xs text-slate-400">Room bill ₹${formatRupees(electricity.bill)} ÷ ${electricity.sharing} sharing</p></div><span class="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 text-amber-600"><i class="fa-solid fa-bolt" aria-hidden="true"></i></span></div>${electricity.bill === 0 ? `<p class="mt-4 border-t border-slate-100 pt-4 text-xs text-slate-400">Your room’s electricity bill has not been entered yet. Please check with your admin.</p>` : ""}</article>`;
+      const isPaid = Boolean(data.electricityPaidByEmail[resident.email]);
+      const status = electricity.bill <= 0 ? "Not billed" : isPaid ? "Paid" : "Due";
+      const statusStyle = electricity.bill <= 0
+        ? "bg-slate-100 text-slate-500"
+        : isPaid ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700";
+      return `${sectionHeading("Your account", "Electricity Bill", "See your share of the monthly electricity bill and its payment status.")}<article class="max-w-3xl rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><p class="text-sm font-semibold text-slate-500">November 2026 · Electricity for room ${escapeHtml(resident.room)}</p><p class="mt-2 text-3xl font-extrabold text-slate-900">₹${formatRupees(electricity.bill / electricity.sharing)} <span class="text-sm font-semibold text-slate-400">your contribution</span></p><p class="mt-2 text-xs text-slate-400">Room bill ₹${formatRupees(electricity.bill)} ÷ ${electricity.sharing} sharing</p></div><span class="inline-flex w-fit rounded-full ${statusStyle} px-3 py-1.5 text-xs font-bold">Electricity payment: ${status}</span></div>${electricity.bill === 0 ? `<p class="mt-4 border-t border-slate-100 pt-4 text-xs text-slate-400">Your room’s electricity bill has not been entered yet. Please check with your admin.</p>` : ""}</article>`;
     }
 
     function renderPayments(isAdmin) {
       if (isAdmin) {
-        const total = data.residents.reduce((sum, resident) => sum + Number(resident.rent || 0), 0);
-        const paid = data.residents.filter(resident => data.rentPaidBy[resident.email]).length;
+        const selectedPlans = data.residents.filter(resident => paymentPlanFor(resident.email));
+        const paidPlans = selectedPlans.filter(resident => data.rentPaidBy[resident.email]);
+        const plannedTotal = selectedPlans.reduce((sum, resident) => sum + Number(resident.rent || 0), 0);
+        const paidTotal = paidPlans.reduce((sum, resident) => sum + Number(resident.rent || 0), 0);
+        const planCounts = Object.fromEntries(Object.keys(paymentPlans).map(key => [key, 0]));
+        selectedPlans.forEach(resident => {
+          const planKey = data.paymentPlanByEmail[resident.email];
+          if (Object.prototype.hasOwnProperty.call(planCounts, planKey)) planCounts[planKey] += 1;
+        });
+        const visibleResidents = data.residents.filter(resident => {
+          const planKey = data.paymentPlanByEmail[resident.email];
+          const hasPlan = Boolean(paymentPlanFor(resident.email));
+          return adminPaymentPlanFilter === "all"
+            || (adminPaymentPlanFilter === "unselected" && !hasPlan)
+            || (hasPlan && planKey === adminPaymentPlanFilter);
+        });
         const electricityRooms = renderElectricityRoomForms();
-        const rows = data.residents.map(resident => {
-          const isPaid = Boolean(data.rentPaidBy[resident.email]);
-          return `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)} · Room ${escapeHtml(resident.room)}</p></td><td class="px-5 py-4">₹${Number(resident.rent).toLocaleString("en-IN")}</td><td class="px-5 py-4"><span class="rounded-full ${isPaid ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"} px-2.5 py-1 text-xs font-bold">${isPaid ? "Paid" : "Due"}</span></td><td class="px-5 py-4"><button data-rent-email="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Mark ${isPaid ? "due" : "paid"}</button></td></tr>`;
+        const rows = visibleResidents.map(resident => {
+          const plan = paymentPlanFor(resident.email);
+          const isPaid = Boolean(plan && data.rentPaidBy[resident.email]);
+          const status = !plan ? "Not selected" : isPaid ? "Paid" : "Due";
+          const statusStyle = !plan ? "bg-slate-100 text-slate-500" : isPaid ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700";
+          return `<tr class="border-t border-slate-100"><td class="px-5 py-4"><p class="font-bold text-slate-800">${escapeHtml(resident.name)}</p><p class="mt-1 text-xs text-slate-400">${escapeHtml(resident.email)} · Room ${escapeHtml(resident.room)}</p></td><td class="px-5 py-4">${plan ? plan.label : "—"}</td><td class="px-5 py-4">${plan ? formatPaymentAmount(Number(resident.rent || 0)) : "—"}</td><td class="px-5 py-4"><span class="rounded-full ${statusStyle} px-2.5 py-1 text-xs font-bold">${status}</span></td><td class="px-5 py-4">${plan ? `<button data-rent-email="${escapeHtml(resident.email)}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Mark ${isPaid ? "due" : "paid"}</button>` : `<span class="text-xs text-slate-400">Awaiting plan</span>`}</td></tr>`;
         }).join("");
-        return `${sectionHeading("Resident accounts", "Rent & utilities", "Track rent and configure each room’s monthly electricity contribution.")}<section class="mb-5 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="border-b border-slate-100 px-5 py-5"><h2 class="display font-extrabold text-slate-900">Electricity by room</h2><p class="mt-1 text-xs text-slate-400">Enter each room’s bill and sharing count. The amount is divided equally among its shares.</p></div>${electricityRooms}</section><div class="mb-5 grid gap-4 sm:grid-cols-3"><article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft"><p class="text-xs text-slate-400">Residents</p><p class="mt-2 text-2xl font-extrabold text-slate-900">${data.residents.length}</p></article><article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft"><p class="text-xs text-slate-400">Monthly rent total</p><p class="mt-2 text-2xl font-extrabold text-slate-900">₹${total.toLocaleString("en-IN")}</p></article><article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft"><p class="text-xs text-slate-400">Paid this month</p><p class="mt-2 text-2xl font-extrabold text-forest-600">${paid} / ${data.residents.length}</p></article></div><div class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="border-b border-slate-100 px-5 py-5"><h2 class="display font-extrabold text-slate-900">November 2026 rent</h2><p class="mt-1 text-xs text-slate-400">Select a resident’s status to share it with their student portal.</p></div><div class="overflow-x-auto"><table class="w-full min-w-[620px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Resident</th><th class="px-5 py-3">Rent</th><th class="px-5 py-3">Status</th><th class="px-5 py-3">Update</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+        const planSummary = Object.entries(paymentPlans).map(([key, plan]) => `<article class="rounded-xl border border-slate-100 bg-slate-50/80 p-4"><p class="text-xs font-semibold text-slate-500">${plan.label}</p><p class="mt-2 text-2xl font-extrabold text-slate-900">${planCounts[key]}</p><p class="mt-1 text-[10px] text-slate-400">${planCounts[key] === 1 ? "resident" : "residents"}</p></article>`).join("");
+        return `${sectionHeading("Resident accounts", "Payment plans", "Assign each resident’s plan and confirm payment only after receiving it.")}<section class="mb-5 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="border-b border-slate-100 px-5 py-5"><h2 class="display font-extrabold text-slate-900">Electricity by room</h2><p class="mt-1 text-xs text-slate-400">Enter each room’s total bill. It is divided equally among residents assigned to that room.</p></div>${electricityRooms}</section><div class="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft"><p class="text-xs text-slate-400">Residents</p><p class="mt-2 text-2xl font-extrabold text-slate-900">${data.residents.length}</p></article><article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft"><p class="text-xs text-slate-400">Plans selected</p><p class="mt-2 text-2xl font-extrabold text-slate-900">${selectedPlans.length} / ${data.residents.length}</p></article><article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft"><p class="text-xs text-slate-400">Payments confirmed</p><p class="mt-2 text-2xl font-extrabold text-forest-600">${paidPlans.length} / ${selectedPlans.length}</p></article><article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft"><p class="text-xs text-slate-400">Amount received</p><p class="mt-2 text-2xl font-extrabold text-slate-900">${formatPaymentAmount(paidTotal)}</p><p class="mt-1 text-xs text-slate-400">${formatPaymentAmount(plannedTotal)} total across selected plans</p></article></div><section class="mb-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="flex flex-col justify-between gap-4 border-b border-slate-100 pb-5 sm:flex-row sm:items-center"><div><h2 class="display font-extrabold text-slate-900">Payment plan distribution</h2><p class="mt-1 text-xs text-slate-400">Resident count by selected time period.</p></div><label for="admin-payment-plan-filter" class="w-full text-xs font-bold text-slate-600 sm:w-56">Filter resident list<select id="admin-payment-plan-filter" data-payment-plan-filter class="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium outline-none focus:border-forest-500"><option value="all" ${adminPaymentPlanFilter === "all" ? "selected" : ""}>All time periods</option>${Object.entries(paymentPlans).map(([key, plan]) => `<option value="${key}" ${adminPaymentPlanFilter === key ? "selected" : ""}>${plan.label}</option>`).join("")}<option value="unselected" ${adminPaymentPlanFilter === "unselected" ? "selected" : ""}>Not selected</option></select></label></div><div class="grid gap-3 pt-5 sm:grid-cols-3">${planSummary}</div><p class="mt-4 text-xs text-slate-400">Not selected: ${data.residents.length - selectedPlans.length} ${data.residents.length - selectedPlans.length === 1 ? "resident" : "residents"}</p></section><div class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="border-b border-slate-100 px-5 py-5"><h2 class="display font-extrabold text-slate-900">Student payment details</h2><p class="mt-1 text-xs text-slate-400">${visibleResidents.length} of ${data.residents.length} residents shown. Plans are managed by admin; update the status after payment is received.</p></div><div class="overflow-x-auto"><table class="w-full min-w-[760px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Student</th><th class="px-5 py-3">Payment plan</th><th class="px-5 py-3">Rent amount</th><th class="px-5 py-3">Payment status</th><th class="px-5 py-3">Update</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="px-5 py-8 text-center text-sm text-slate-400">No residents match this time period.</td></tr>`}</tbody></table></div></div>`;
       }
       const resident = currentResident;
-      const due = !data.rentPaidBy[resident.email];
+      const plan = paymentPlanFor(resident.email);
+      const paid = Boolean(plan && data.rentPaidBy[resident.email]);
+      const status = !plan ? "Not selected" : paid ? "Paid" : "Due";
+      const statusStyle = !plan ? "bg-white/10 text-white/70" : paid ? "bg-emerald-300/15 text-emerald-200" : "bg-amber-300/15 text-amber-200";
       const electricity = electricityForRoom(resident.room);
-      return `${sectionHeading("Your account", "Rent & payments", "Keep track of your monthly rent, electricity contribution and payment history.")}<div class="mb-6 grid gap-4 lg:grid-cols-[1.4fr_1fr]"><div class="overflow-hidden rounded-2xl bg-forest-900 p-6 text-white shadow-soft sm:p-8"><div class="flex items-start justify-between"><div><p class="text-sm font-medium text-white/55">November 2026 · Monthly rent</p><p class="mt-3 text-3xl font-extrabold tracking-tight">₹${Number(resident.rent).toLocaleString("en-IN")}</p><p class="mt-2 text-xs text-white/55">${due ? "Payment due date was 5 November 2026" : "Paid for November 2026"}</p></div><span class="rounded-full ${due ? "bg-amber-300/15 text-amber-200" : "bg-emerald-300/15 text-emerald-200"} px-3 py-1.5 text-xs font-bold">${due ? "Due" : "Paid"}</span></div><button data-pay class="mt-7 rounded-xl bg-[#c6d6a0] px-5 py-3 text-sm font-bold text-forest-900 transition hover:bg-[#d6e1bb]">Pay November rent <i class="fa-solid fa-arrow-right ml-1 text-xs" aria-hidden="true"></i></button></div><div class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft"><p class="text-sm font-semibold text-slate-500">Resident details</p><dl class="mt-5 space-y-4"><div class="flex justify-between gap-3 text-sm"><dt class="text-slate-400">Resident</dt><dd class="font-bold text-slate-700">${escapeHtml(resident.name)}</dd></div><div class="flex justify-between gap-3 text-sm"><dt class="text-slate-400">Room</dt><dd class="font-bold text-slate-700">${escapeHtml(resident.room)}</dd></div><div class="flex justify-between gap-3 text-sm"><dt class="text-slate-400">Monthly rent</dt><dd class="font-bold text-slate-700">₹${Number(resident.rent).toLocaleString("en-IN")}</dd></div></dl></div></div><article class="mb-6 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6"><div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><p class="text-sm font-semibold text-slate-500">November 2026 · Electricity for room ${escapeHtml(resident.room)}</p><p class="mt-2 text-2xl font-extrabold text-slate-900">₹${formatRupees(electricity.bill / electricity.sharing)} <span class="text-sm font-semibold text-slate-400">your contribution</span></p><p class="mt-1 text-xs text-slate-400">Room bill ₹${formatRupees(electricity.bill)} ÷ ${electricity.sharing} sharing</p></div><span class="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600"><i class="fa-solid fa-bolt" aria-hidden="true"></i></span></div>${electricity.bill === 0 ? `<p class="mt-3 text-xs text-slate-400">Your room’s electricity bill has not been entered yet. Please check with your admin.</p>` : ""}</article><div class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft"><div class="border-b border-slate-100 px-5 py-5"><h2 class="display font-extrabold text-slate-900">Rent payment history</h2><p class="mt-1 text-xs text-slate-400">Your recent rent payments</p></div><div class="overflow-x-auto"><table class="w-full min-w-[540px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Month</th><th class="px-5 py-3">Amount</th><th class="px-5 py-3">Date paid</th><th class="px-5 py-3">Status</th></tr></thead><tbody><tr class="border-t border-slate-100"><td class="px-5 py-4 font-semibold text-slate-700">November 2026</td><td class="px-5 py-4">₹${Number(resident.rent).toLocaleString("en-IN")}</td><td class="px-5 py-4 text-slate-400">${due ? "—" : "17 Nov 2026"}</td><td class="px-5 py-4"><span class="rounded-full ${due ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"} px-2.5 py-1 text-xs font-bold">${due ? "Due" : "Paid"}</span></td></tr>${["October","September","August"].map((month,index)=>`<tr class="border-t border-slate-100"><td class="px-5 py-4 font-semibold text-slate-700">${month} 2026</td><td class="px-5 py-4">₹${Number(resident.rent).toLocaleString("en-IN")}</td><td class="px-5 py-4 text-slate-500">${[3,4,2][index]} ${month.slice(0,3)} 2026</td><td class="px-5 py-4"><span class="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">Paid</span></td></tr>`).join("")}</tbody></table></div></div>`;
+      return `${sectionHeading("Your account", "Rent & payments", "View your assigned payment plan and payment status.")}
+        <article class="mb-6 max-w-3xl rounded-2xl bg-forest-900 p-6 text-white shadow-soft sm:p-8">
+          <div class="flex flex-col justify-between gap-5 sm:flex-row sm:items-start">
+            <div>
+              <p class="text-sm font-medium text-white/60">Your payment plan</p>
+              <h2 class="display mt-3 text-2xl font-extrabold">${plan ? plan.label : "Not assigned yet"}</h2>
+              <p class="mt-2 text-3xl font-extrabold tracking-tight">${plan ? formatPaymentAmount(Number(resident.rent || 0)) : "Your admin has not assigned a plan yet."}</p>
+            </div>
+            <span class="inline-flex w-fit rounded-full ${statusStyle} px-3 py-1.5 text-xs font-bold">Payment status: ${status}</span>
+          </div>
+          <p class="mt-5 border-t border-white/10 pt-4 text-xs leading-5 text-white/65">${plan ? "Your payment plan is managed by the admin. Contact them if it needs to be changed." : "Your assigned plan will appear here once it has been set by the admin."}</p>
+        </article>
+        <article class="max-w-3xl rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6">
+          <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div>
+              <p class="text-sm font-semibold text-slate-500">Electricity for room ${escapeHtml(resident.room)}</p>
+              <p class="mt-2 text-2xl font-extrabold text-slate-900">₹${formatRupees(electricity.bill / electricity.sharing)} <span class="text-sm font-semibold text-slate-400">your contribution</span></p>
+              <p class="mt-1 text-xs text-slate-400">Room bill ₹${formatRupees(electricity.bill)} ÷ ${electricity.sharing} sharing</p>
+            </div>
+            <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600"><i class="fa-solid fa-bolt" aria-hidden="true"></i></span>
+          </div>
+          ${electricity.bill === 0 ? `<p class="mt-3 text-xs text-slate-400">Your room’s electricity bill has not been entered yet. Please check with your admin.</p>` : ""}
+        </article>`;
     }
 
     function renderPaymentsOld(isAdmin) {
@@ -1054,12 +1265,15 @@
         const resident = data.residents.find(member => member.email === email);
         if (!resident) return;
         const confirmed = window.confirm(
-          `Remove ${resident.name} (${email}) from this demo? Their resident profile and rent status will be deleted, but complaint history will remain.`
+          `Remove ${resident.name} (${email}) from this demo? Their resident profile, rent status, and electricity payment status will be deleted, but complaint history will remain.`
         );
         if (!confirmed) return;
         try {
           data.residents = data.residents.filter(member => member.email !== email);
           delete data.rentPaidBy[email];
+          delete data.paymentPlanByEmail[email];
+          delete data.electricityPaidByEmail[email];
+          resetElectricityPaymentsForRooms([resident.room]);
           if (editingMemberEmail === email) editingMemberEmail = null;
           saveLocalData();
           renderApp();
@@ -1077,30 +1291,23 @@
         event.preventDefault();
         if (!form.reportValidity()) return;
         const values = new FormData(form);
-        const previousReading = Number(values.get("previousReading"));
-        const currentReading = Number(values.get("currentReading"));
-        const ratePerUnit = Number(values.get("ratePerUnit"));
-        const sharing = Number(values.get("sharing"));
-        if (!Number.isFinite(previousReading) || previousReading < 0 || !Number.isFinite(currentReading) || currentReading < 0 || !Number.isFinite(ratePerUnit) || ratePerUnit < 0 || !Number.isInteger(sharing) || sharing < 1 || sharing > 4) {
-          showToast("Enter valid meter readings, a per-unit rate and sharing count.");
+        const bill = Number(values.get("bill"));
+        if (!Number.isFinite(bill) || bill < 0) {
+          showToast("Enter a valid room bill amount.");
           return;
         }
-        if (currentReading < previousReading) {
-          const currentInput = form.querySelector('[name="currentReading"]');
-          currentInput.setCustomValidity("Current reading must be equal to or greater than the previous reading.");
-          currentInput.reportValidity();
-          currentInput.addEventListener("input", () => currentInput.setCustomValidity(""), { once: true });
-          return;
-        }
+        const room = form.dataset.electricityRoom;
+        const sharing = data.residents.filter(resident => resident.room.trim() === room).length;
         const electricityByRoom = {
           ...data.electricityByRoom,
-          [form.dataset.electricityRoom]: { previousReading, currentReading, ratePerUnit, sharing }
+          [room]: { bill, sharing }
         };
         try {
           data.electricityByRoom = electricityByRoom;
+          resetElectricityPaymentsForRooms([room]);
           saveLocalData();
           renderApp();
-          showToast("Meter readings saved in this browser.");
+          showToast("Room electricity bill saved in this browser.");
         } catch (error) {
           showSaveError(error);
         }
@@ -1109,41 +1316,87 @@
       const memberForm = document.getElementById("member-form");
       if (memberForm) {
         const memberEmail = document.getElementById("member-email");
+        const paymentPeriod = document.getElementById("member-payment-plan");
+        const rentInput = document.getElementById("member-rent");
+        const passwordInput = document.getElementById("member-password");
         memberEmail.addEventListener("input", () => memberEmail.setCustomValidity(""));
-        memberForm.addEventListener("submit", event => {
+        rentInput.addEventListener("input", () => rentInput.setCustomValidity(""));
+        passwordInput.addEventListener("input", () => passwordInput.setCustomValidity(""));
+        paymentPeriod.addEventListener("change", () => {
+          paymentPeriod.setCustomValidity("");
+          const plan = paymentPlans[paymentPeriod.value];
+          if (plan) rentInput.value = String(plan.amount);
+        });
+        memberForm.addEventListener("submit", async event => {
           event.preventDefault();
           if (!memberForm.reportValidity()) return;
           const form = new FormData(memberForm);
           const email = String(form.get("email")).trim().toLowerCase();
+          const rent = Number(form.get("rent"));
+          const password = String(form.get("password") || "");
+          const previousEmail = editingMemberEmail;
+          const previousResident = data.residents.find(resident => resident.email === previousEmail);
           const duplicate = data.residents.some(resident =>
-            resident.email.toLowerCase() === email && resident.email !== editingMemberEmail
+            resident.email.toLowerCase() === email && resident.email !== previousEmail
           );
           if (email === adminAccount.email || duplicate) {
             memberEmail.setCustomValidity("A member with this email already exists.");
             memberEmail.reportValidity();
             return;
           }
-          if (editingMemberEmail && email !== editingMemberEmail) {
-            memberEmail.setCustomValidity("A member's email address cannot be changed here.");
-            memberEmail.reportValidity();
+          memberEmail.setCustomValidity("");
+          if (!Number.isFinite(rent) || rent < 0) {
+            rentInput.setCustomValidity("Enter a valid rent amount.");
+            rentInput.reportValidity();
             return;
           }
-          memberEmail.setCustomValidity("");
-          const updatedResident = {
-            name: String(form.get("name")).trim(),
-            email,
-            room: String(form.get("room")).trim(),
-            rent: Number(form.get("rent")),
-            rentPaid: Boolean(data.rentPaidBy[editingMemberEmail || email])
-          };
+          rentInput.setCustomValidity("");
+          const paymentPlanKey = String(form.get("paymentPlan") || "");
+          const paymentPlan = paymentPlans[paymentPlanKey];
+          if (!paymentPlan) {
+            paymentPeriod.setCustomValidity("Choose a valid time period.");
+            paymentPeriod.reportValidity();
+            return;
+          }
+          const existingEmailForPlan = previousEmail || email;
+          const previousPlanKey = data.paymentPlanByEmail[existingEmailForPlan] || "";
+          const rentPaid = previousPlanKey === paymentPlanKey
+            && Number(previousResident?.rent || 0) === rent
+            && Boolean(data.rentPaidBy[existingEmailForPlan]);
           const wasEditing = Boolean(editingMemberEmail);
-          const previousEmail = editingMemberEmail;
           const submitButton = memberForm.querySelector('button[type="submit"]');
           submitButton.disabled = true;
           try {
+            const passwordCredentials = password
+              ? await hashResidentPassword(password)
+              : { passwordSalt: previousResident?.passwordSalt, passwordHash: previousResident?.passwordHash };
+            if (!passwordCredentials.passwordSalt || !passwordCredentials.passwordHash) {
+              throw new Error("Set a password before saving this resident.");
+            }
+            const updatedResident = {
+              ...(previousResident || {}),
+              name: String(form.get("name")).trim(),
+              email,
+              room: String(form.get("room")).trim(),
+              rent,
+              rentPaid,
+              ...passwordCredentials
+            };
             const existingIndex = data.residents.findIndex(resident => resident.email === (previousEmail || email));
             if (existingIndex < 0) data.residents.push(updatedResident);
             else data.residents[existingIndex] = updatedResident;
+            if (previousEmail && previousEmail !== email) {
+              data.rentPaidBy = moveResidentEmailKey(data.rentPaidBy, previousEmail, email);
+              data.paymentPlanByEmail = moveResidentEmailKey(data.paymentPlanByEmail, previousEmail, email);
+              data.electricityPaidByEmail = moveResidentEmailKey(data.electricityPaidByEmail, previousEmail, email);
+              data.complaints = data.complaints.map(complaint =>
+                complaint.residentEmail === previousEmail ? { ...complaint, residentEmail: email } : complaint
+              );
+            }
+            if (!previousResident || previousResident.room.trim() !== updatedResident.room.trim()) {
+              resetElectricityPaymentsForRooms([previousResident?.room, updatedResident.room]);
+            }
+            data.paymentPlanByEmail = { ...data.paymentPlanByEmail, [email]: paymentPlanKey };
             data.rentPaidBy[email] = updatedResident.rentPaid;
             saveLocalData();
             showToast(wasEditing
@@ -1154,7 +1407,7 @@
           } catch (error) {
             console.error("Could not save resident profile:", error);
             const memberError = document.getElementById("member-error");
-            memberError.textContent = "Could not save the resident profile in this browser. Check available storage and try again.";
+            memberError.textContent = error.message || "Could not save the resident profile in this browser. Check available storage and try again.";
             memberError.classList.remove("hidden");
           } finally {
             submitButton.disabled = false;
@@ -1265,6 +1518,11 @@
     function toggleResidentRent(email) {
       const resident = data.residents.find(member => member.email === email);
       if (!resident) return;
+      const plan = paymentPlanFor(email);
+      if (!plan) {
+        showToast("The resident must select a payment plan before you can record payment.");
+        return;
+      }
       const rentPaid = !data.rentPaidBy[email];
       try {
         const updatedResident = { ...resident, rentPaid };
@@ -1272,7 +1530,56 @@
         data.rentPaidBy[email] = rentPaid;
         saveLocalData();
         renderApp();
-        showToast(`Rent marked ${rentPaid ? "paid" : "due"} for ${resident.name || "resident"}.`);
+        showToast(`${plan.label} payment marked ${rentPaid ? "paid" : "due"} for ${resident.name || "resident"}.`);
+      } catch (error) {
+        showSaveError(error);
+      }
+    }
+
+    function resetElectricityPaymentsForRooms(rooms) {
+      const affectedRooms = new Set(rooms.filter(Boolean).map(room => String(room).trim()));
+      const electricityPaidByEmail = { ...data.electricityPaidByEmail };
+      data.residents.forEach(resident => {
+        if (affectedRooms.has(resident.room.trim())) electricityPaidByEmail[resident.email] = false;
+      });
+      data.electricityPaidByEmail = electricityPaidByEmail;
+    }
+
+    function clearAllElectricityBills() {
+      const confirmed = window.confirm("Clear all entered electricity bill amounts for every room? Resident electricity payment statuses will also reset.");
+      if (!confirmed) return;
+      try {
+        const electricityByRoom = {};
+        data.residents.forEach(resident => {
+          const room = resident.room.trim();
+          if (!room) return;
+          const sharing = data.residents.filter(member => member.room.trim() === room).length;
+          electricityByRoom[room] = { bill: 0, sharing };
+        });
+        data.electricityByRoom = electricityByRoom;
+        data.electricityPaidByEmail = {};
+        saveLocalData();
+        renderApp();
+        showToast("All electricity bill amounts have been cleared.");
+      } catch (error) {
+        showSaveError(error);
+      }
+    }
+
+    function toggleElectricityPayment(email) {
+      const resident = data.residents.find(member => member.email === email);
+      if (!resident) return;
+      const electricity = electricityForRoom(resident.room);
+      if (electricity.bill <= 0) {
+        showToast("Enter an electricity bill before recording payment.");
+        return;
+      }
+      const isPaid = !Boolean(data.electricityPaidByEmail[email]);
+      try {
+        data.electricityPaidByEmail = { ...data.electricityPaidByEmail, [email]: isPaid };
+        saveLocalData();
+        renderApp();
+        showToast(`Electricity share marked ${isPaid ? "paid" : "due"} for ${resident.name}.`);
       } catch (error) {
         showSaveError(error);
       }
@@ -1285,15 +1592,20 @@
     }
 
     document.querySelectorAll(".login-tab").forEach(tab => tab.addEventListener("click", () => setLoginRole(tab.dataset.role)));
-    document.getElementById("login-form").addEventListener("submit", event => {
+    document.getElementById("login-form").addEventListener("submit", async event => {
       event.preventDefault();
       const email = document.getElementById("login-email").value.trim().toLowerCase();
+      const password = document.getElementById("login-password").value;
       const loginError = document.getElementById("login-error");
+      const submitButton = document.getElementById("login-submit");
+      submitButton.disabled = true;
       try {
-        enterPortal(email, selectedLoginRole);
+        await enterPortal(email, password, selectedLoginRole);
       } catch (error) {
         loginError.textContent = error.message || "Could not sign in to the demo portal.";
         loginError.classList.remove("hidden");
+      } finally {
+        submitButton.disabled = false;
       }
     });
     document.getElementById("logout-button").addEventListener("click", logOut);
